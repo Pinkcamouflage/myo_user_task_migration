@@ -14,6 +14,7 @@ from mjlab.managers.termination_manager import TerminationTermCfg
 from mjlab.actuator import XmlActuatorCfg
 from mjlab.actuator.actuator import TransmissionType
 from mjlab.rl import RslRlOnPolicyRunnerCfg
+from mjlab.viewer.viewer_config import ViewerConfig
 
 import myo_core.common as myo
 from .school_finger_task_config import SchoolFingerTaskConfig
@@ -149,6 +150,17 @@ class SchoolFingerTaskComponent(myo.MyoComponent):
 
         cfg.terminations["time_out"] = TerminationTermCfg(
             func=mdp_terminations.time_out, time_out=True
+        )
+
+        # Oblique front view framing the arm from hanging down to fully raised.
+        cfg.viewer = ViewerConfig(
+            origin_type=ViewerConfig.OriginType.WORLD,
+            lookat=(0.1, -0.25, 1.07),
+            distance=1.9,
+            elevation=-5.0,
+            azimuth=135.0,
+            width=2560,
+            height=1440,
         )
 
         cfg.metrics["fingertip_z"] = MetricsTermCfg(
