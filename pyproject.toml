@@ -32,6 +32,7 @@ dependencies = [
 myo_train = "myo_core.scripts.train:main"
 myo_play = "myo_core.scripts.play:main"
 myo_export = "myo_core.scripts.export:main"
+myo_video = "myo_core.scripts.video:main"
 
 [[tool.uv.index]]
 name = "nvidia"
