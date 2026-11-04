@@ -1,4 +1,3 @@
-import os
 import math
 import signal
 import torch
@@ -66,7 +65,8 @@ def _kill_on_nth_episode(
     count += env_ids.numel()
 
     if count > n:
-        os.kill(os.getpid(), signal.SIGINT)
+        # os.kill(SIGINT) is a hard TerminateProcess on Windows; raise_signal behaves like Ctrl+C everywhere.
+        signal.raise_signal(signal.SIGINT)
 
     env.metadata["__myo_count"] = count
 

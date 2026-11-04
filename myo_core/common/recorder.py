@@ -14,7 +14,7 @@ import torch
 from mjlab.envs import ManagerBasedRlEnv
 from mjlab.managers import RecorderTermCfg, RecorderTerm
 
-_PATH = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+_PATH = datetime.now().strftime("%Y%m%d-%H%M%S")  # no ":" (invalid in Windows filenames)
 
 
 class H5EvalRecorder(RecorderTerm):

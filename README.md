@@ -12,6 +12,8 @@ Create and sync the [uv](https://github.com/astral-sh/uv) environment:
 uv sync
 ```
 
+On Windows the same command works: `pyproject.toml` pulls CUDA builds of `torch`/`torchvision` (cu128) and `triton-windows` (needed for `torch.compile` in the YOLO sensor) only there. Requires an NVIDIA driver with CUDA 12.8+.
+
 ## Usage
 
 Train with the default task:
