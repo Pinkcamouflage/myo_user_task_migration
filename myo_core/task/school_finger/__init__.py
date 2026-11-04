@@ -1,0 +1,2 @@
+from .school_finger_task_config import SchoolFingerTaskConfig
+from .school_finger_task_component import SchoolFingerTaskComponent

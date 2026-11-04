@@ -1,0 +1,4 @@
+# Raise the fingertip as high as possible from a random arm pose.
+
+defaults:
+  - _self_
