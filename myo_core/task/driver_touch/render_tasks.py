@@ -1,0 +1,118 @@
+"""Render one clip per touch task (limb -> element) with a trained policy, plus a combined MP4.
+
+Run:  .venv/Scripts/python.exe -m myo_core.task.driver_touch.render_tasks --checkpoint logs/.../model_59.pt
+      [--seconds 20] [--out <dir>] [hydra overrides, e.g. task.reset_noise=0]
+
+Only the body and the controls are drawn (no car interior). The commanded element is tinted
+orange, its grip point shown green; the overlay prints live reach distance, contact and grasp.
+"""
+from argparse import ArgumentParser
+from dataclasses import asdict
+from datetime import datetime
+from pathlib import Path
+
+import imageio.v3 as iio
+import numpy as np
+import torch
+from hydra import compose, initialize_config_dir
+from hydra.core.hydra_config import HydraConfig
+from omegaconf import OmegaConf, open_dict
+from PIL import Image, ImageDraw, ImageFont
+
+from mjlab.envs import ManagerBasedRlEnv
+from mjlab.rl import MjlabOnPolicyRunner, RslRlVecEnvWrapper
+from mjlab.tasks.registry import load_env_cfg, load_rl_cfg
+
+from myo_core import myo_mjlab_register
+from .driver_touch_task_component import ELEMENTS, LIMBS, _distance, _limb_scores, _state
+
+GRIP_SITE = {"shifter": "grip_shifter", "handbrake": "grip_handbrake", "clutch_pedal": "grip_clutch_pedal",
+             "brake_pedal": "grip_brake_pedal", "gas_pedal": "grip_gas_pedal"}
+
+
+def main() -> None:
+    ap = ArgumentParser()
+    ap.add_argument("--checkpoint", required=True)
+    ap.add_argument("--seconds", type=float, default=20.0)
+    ap.add_argument("--out", help="default: new folder on the Desktop")
+    ap.add_argument("--width", type=int, default=1280)
+    ap.add_argument("--height", type=int, default=720)
+    args, overrides = ap.parse_known_args()
+    out = Path(args.out) if args.out else (
+        Path.home() / "Desktop" / f"driver_touch_{datetime.now():%Y%m%d-%H%M%S}")
+    out.mkdir(parents=True, exist_ok=True)
+
+    root = Path(__file__).resolve().parents[3]
+    with initialize_config_dir(version_base=None, config_dir=str(root / "myo_config"), job_name="render"):
+        cfg = compose("base", return_hydra_config=True, overrides=[
+            "task=driver_touch", "env.num_envs=1", "wandb.enabled=false",
+            f"task.episode_length_s={args.seconds + 1}", "task.command_resample_s=[1e9,1e9]", *overrides])
+    HydraConfig.instance().set_config(cfg)
+    with open_dict(cfg):
+        cfg.pop("hydra")
+    myo_cfg = OmegaConf.to_object(cfg)
+    myo_mjlab_register(myo_cfg)
+
+    env_cfg = load_env_cfg("MyoUser", play=True)
+    env_cfg.viewer.width, env_cfg.viewer.height = args.width, args.height
+    env_cfg.viewer.max_extra_envs = 0
+    env = ManagerBasedRlEnv(cfg=env_cfg, device="cuda:0", render_mode="rgb_array")
+    agent_cfg = load_rl_cfg("MyoUser")
+    vec = RslRlVecEnvWrapper(env, clip_actions=agent_cfg.clip_actions)
+    runner = MjlabOnPolicyRunner(vec, asdict(agent_cfg), device="cuda:0")
+    runner.load(args.checkpoint, load_cfg={"actor": True}, strict=True, map_location="cuda:0")
+    policy = runner.get_inference_policy(device="cuda:0")
+
+    m = env.sim.mj_model
+    geo = env.reward_manager.get_term_cfg("reach").params
+    geo = {k: geo[k] for k in ("asset_cfg", "site_cfg", "rim_axis", "rim_radius")}
+    font = ImageFont.load_default(size=28)
+    tasks = [(limb, e) for limb in LIMBS for e in myo_cfg.task.limb_targets.get(limb, [])]
+    steps = int(round(args.seconds / env.step_dt))
+    all_frames = []
+
+    for limb, element in tasks:
+        L, E = LIMBS.index(limb), ELEMENTS.index(element)
+        geoms = [g for g in range(m.ngeom) if m.body(m.geom_bodyid[g]).name.split("/")[-1] == element
+                 and m.geom_group[g] < 3]
+        rgba = m.geom_rgba[geoms].copy()
+        m.geom_rgba[geoms] = (1.0, 0.55, 0.1, 1.0)
+        site = next((i for i in range(m.nsite) if m.site(i).name.split("/")[-1] == GRIP_SITE.get(element)), None)
+        if site is not None:
+            old_site = (m.site_group[site], m.site_size[site].copy())
+            m.site_group[site], m.site_size[site, 0] = 0, 0.015
+
+        vec.reset()
+        _state(env)["cmd"][:] = 0
+        _state(env)["cmd"][:, L] = E
+        obs = vec.get_observations()
+        frames = []
+        with torch.inference_mode():
+            for k in range(steps):
+                d = float(_distance(env, **geo)[0, L]) * 100
+                touch, grasp = _limb_scores(env)
+                info = (f"{limb.replace('_', ' ')}  ->  {element.replace('_', ' ')}    t = {k * env.step_dt:4.1f} s\n"
+                        f"distance {d:5.1f} cm   contact {int(touch[0, L, E - 1])}   "
+                        f"grasp {float(grasp[0, L, E - 1]):.2f}")
+                img = Image.fromarray(env.render())
+                ImageDraw.Draw(img).multiline_text((20, 16), info, fill=(20, 20, 20), font=font, spacing=8)
+                frames.append(np.asarray(img))
+                obs, *_ = vec.step(policy(obs))
+        iio.imwrite(out / f"{limb}__{element}.mp4", frames, fps=round(1 / env.step_dt))
+        all_frames += frames
+        m.geom_rgba[geoms] = rgba
+        if site is not None:
+            m.site_group[site], m.site_size[site] = old_site
+        print(f"[render] {limb} -> {element}: {len(frames)} frames")
+
+    iio.imwrite(out / "all_tasks.mp4", all_frames, fps=round(1 / env.step_dt))
+    (out / "README.txt").write_text(
+        f"checkpoint: {args.checkpoint}\n{args.seconds:.0f} s per task, real time "
+        f"({1 / env.step_dt:.1f} Hz policy, video {round(1 / env.step_dt)} fps)\n"
+        "orange = commanded element, green dot = grip point (wheel: nearest rim point)\n")
+    env.close()
+    print(f"[render] wrote {len(tasks)} clips + all_tasks.mp4 to {out}")
+
+
+if __name__ == "__main__":
+    main()

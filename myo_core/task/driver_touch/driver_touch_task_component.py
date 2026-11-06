@@ -338,8 +338,8 @@ class DriverTouchTaskComponent(myo.MyoComponent):
             "grasp": MetricsTermCfg(func=grasp_reward),
         })
 
-        cfg.viewer = ViewerConfig(origin_type=ViewerConfig.OriginType.WORLD, lookat=(0.45, 0.0, 0.7),
-                                  distance=1.6, elevation=-25.0, azimuth=205.0, width=1920, height=1080)
+        cfg.viewer = ViewerConfig(origin_type=ViewerConfig.OriginType.WORLD, lookat=(0.55, 0.0, 0.6),
+                                  distance=1.75, elevation=-12.0, azimuth=215.0, width=1920, height=1080)
 
     def modify_rl_cfg(self, cfg: RslRlOnPolicyRunnerCfg) -> None:
         c = self.cfg
