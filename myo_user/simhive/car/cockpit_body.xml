@@ -18,6 +18,7 @@
     <joint name="steering" type="hinge" axis="-0.9368 -0.0000 0.3499" range="-4.7 4.7" damping="0.05" armature="0.01"/>
     <geom name="steering_wheel" type="mesh" mesh="car_steering_wheel" contype="0" conaffinity="0" rgba="0.08 0.08 0.08 1"/>
     <site name="steering_wheel" size="0.01" rgba="1 0 0 1"/>
+    <site name="steering_rim" type="cylinder" size="0.1777 0.001" zaxis="-0.9368 -0.0000 0.3499" group="4" rgba="0 1 0 0.3"/>
     <geom name="steering_rim0" type="capsule" fromto="-0.0000 0.1777 0.0000 -0.0238 0.1641 -0.0637" size="0.0118" rgba="0.2 0.2 0.2 0.5" contype="0" conaffinity="1" condim="3" group="4"/>
     <geom name="steering_rim1" type="capsule" fromto="-0.0238 0.1641 -0.0637 -0.0440 0.1256 -0.1177" size="0.0118" rgba="0.2 0.2 0.2 0.5" contype="0" conaffinity="1" condim="3" group="4"/>
     <geom name="steering_rim2" type="capsule" fromto="-0.0440 0.1256 -0.1177 -0.0574 0.0680 -0.1538" size="0.0118" rgba="0.2 0.2 0.2 0.5" contype="0" conaffinity="1" condim="3" group="4"/>
@@ -39,26 +40,31 @@
     <inertial pos="0 0 0" mass="0.5" diaginertia="0.003 0.003 0.001"/>
     <joint name="clutch_pedal" type="hinge" axis="0 1 0" range="-0.4 0.0" stiffness="440.9 1805 2155" springref="0.05" frictionloss="1.671" damping="0.5" armature="0.1"/>
     <geom name="clutch_pedal" type="mesh" mesh="car_clutch_pedal" contype="0" conaffinity="1" condim="3" rgba="0.6 0.6 0.62 1"/>
+    <site name="grip_clutch_pedal" pos="-0.0085 -0.1118 -0.3325" size="0.01" group="4" rgba="0 1 0 1"/>
   </body>
   <body name="brake_pedal" pos="0.8864 0.4806 0.6886">
     <inertial pos="0 0 0" mass="0.5" diaginertia="0.003 0.003 0.001"/>
     <joint name="brake_pedal" type="hinge" axis="0 1 0" range="-0.25 0.0" stiffness="326.1 3938 1.554e+04" springref="0.05" frictionloss="0.981" damping="0.5" armature="0.1"/>
     <geom name="brake_pedal" type="mesh" mesh="car_brake_pedal" contype="0" conaffinity="1" condim="3" rgba="0.6 0.6 0.62 1"/>
+    <site name="grip_brake_pedal" pos="-0.1050 -0.1117 -0.3210" size="0.01" group="4" rgba="0 1 0 1"/>
   </body>
   <body name="gas_pedal" pos="0.8757 0.2665 0.2185">
     <inertial pos="0 0 0" mass="0.5" diaginertia="0.003 0.003 0.001"/>
     <joint name="gas_pedal" type="hinge" axis="0 1 0" range="0.0 0.3" stiffness="6.875 8.518e-15 -6.637e-15" springref="-0.24" frictionloss="0.2475" damping="0.5" armature="0.1"/>
     <geom name="gas_pedal" type="mesh" mesh="car_gas_pedal" contype="0" conaffinity="1" condim="3" rgba="0.6 0.6 0.62 1"/>
+    <site name="grip_gas_pedal" pos="-0.0315 -0.0123 0.0824" size="0.01" group="4" rgba="0 1 0 1"/>
   </body>
   <body name="shifter" pos="0.3310 -0.0052 0.5017">
     <inertial pos="0 0 0.08" mass="0.3" diaginertia="0.001 0.001 0.0002"/>
     <joint name="shifter_select" type="hinge" axis="1 0 0" range="-0.35 0.35" stiffness="2" damping="0.1" armature="0.001"/>
     <joint name="shifter_gear" type="hinge" axis="0 1 0" range="-0.35 0.35" stiffness="2" damping="0.1" armature="0.001"/>
     <geom name="shifter" type="mesh" mesh="car_shifter" contype="0" conaffinity="1" condim="3" rgba="0.1 0.1 0.1 1"/>
+    <site name="grip_shifter" pos="-0.0203 -0.0044 0.1180" size="0.01" group="4" rgba="0 1 0 1"/>
   </body>
   <body name="handbrake" pos="-0.0288 0.0623 0.5548" gravcomp="1">
     <inertial pos="0.12 0 0.03" mass="0.4" diaginertia="0.002 0.002 0.0003"/>
     <joint name="handbrake" type="hinge" axis="0 1 0" range="-0.5 0.0" stiffness="0" frictionloss="4.0" damping="0.2" armature="0.001"/>
     <geom name="handbrake" type="mesh" mesh="car_handbrake" contype="0" conaffinity="1" condim="3" rgba="0.1 0.1 0.1 1"/>
+    <site name="grip_handbrake" pos="0.2230 0.0077 -0.0346" size="0.01" group="4" rgba="0 1 0 1"/>
   </body>
 </mujocoinclude>

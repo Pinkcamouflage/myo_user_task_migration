@@ -134,6 +134,28 @@ def pivots(parts, meshes):
     return out, axis, rim
 
 
+FOOT_BALL_DEPTH = 0.03  # m, MTP joint centre above the sole (myoLeg toes body origin)
+
+
+def grip_points(parts):
+    """Where a hand/foot should act on each control, in the part's (pivot-relative) frame."""
+    v = {k: parts[k].vertices for k in ("shifter", "handbrake", "clutch_pedal", "brake_pedal", "gas_pedal")}
+
+    def ball(x):  # pedals: where the ball-of-foot joint sits when pressing = plate centre, in front of it
+        p = x.mean(0)
+        p[0] = x[:, 0].min() - FOOT_BALL_DEPTH
+        return p
+
+    pad = lambda x: x[x[:, 2] < x[:, 2].min() + 0.06]          # foot plate of a hanging pedal
+    return {
+        "shifter": v["shifter"][v["shifter"][:, 2] > v["shifter"][:, 2].max() - 0.03].mean(0),       # knob
+        "handbrake": v["handbrake"][v["handbrake"][:, 0] > v["handbrake"][:, 0].max() - 0.06].mean(0),  # handle
+        "clutch_pedal": ball(pad(v["clutch_pedal"])),
+        "brake_pedal": ball(pad(v["brake_pedal"])),
+        "gas_pedal": ball(v["gas_pedal"]),
+    }
+
+
 def rim_capsules(centre, axis, rim, n=16):
     """Steering wheel rim as a ring of capsules (a mesh hull would be a solid disc)."""
     d = rim - centre
@@ -198,6 +220,8 @@ def main():
         f"<mujocoinclude>\n  <asset>\n{assets}\n  </asset>\n</mujocoinclude>\n")
 
     caps, tube, rc = rim_capsules(np.zeros(3), axis, rim - piv["steering_wheel"])
+    grip = grip_points(parts)
+    gsite = lambda n: f'    <site name="grip_{n}" pos="{f3(grip[n])}" size="0.01" group="4" rgba="0 1 0 1"/>'
     # Groups: 0 = seen by vision cameras + viewer, 1 = viewer only, 4 = hidden collision proxies.
     # Arm default is contype=conaffinity=0; hand_skin has contype=1, so proxies need conaffinity=1.
     vis = 'contype="0" conaffinity="0"'
@@ -223,7 +247,9 @@ def main():
           '    <inertial pos="0 0 0" mass="1.5" diaginertia="0.03 0.015 0.015"/>',
           f'    <joint name="steering" type="hinge" axis="{f3(axis)}" range="{-STEER_RANGE} {STEER_RANGE}" damping="0.05" armature="0.01"/>',
           f'    <geom name="steering_wheel" type="mesh" mesh="car_steering_wheel" {vis} rgba="0.08 0.08 0.08 1"/>',
-          f'    <site name="steering_wheel" size="0.01" rgba="1 0 0 1"/>']
+          f'    <site name="steering_wheel" size="0.01" rgba="1 0 0 1"/>',
+          # rim circle for reach targets: radius = size[0], normal = column axis
+          f'    <site name="steering_rim" type="cylinder" size="{rc:.4f} 0.001" zaxis="{f3(axis)}" group="4" rgba="0 1 0 0.3"/>']
     for i, (a, b) in enumerate(caps):
         L.append(f'    <geom name="steering_rim{i}" type="capsule" fromto="{f3(a)} {f3(b)}" size="{tube:.4f}" rgba="0.2 0.2 0.2 0.5" {col}/>')
     L.append("  </body>")
@@ -236,18 +262,21 @@ def main():
               f'    <joint name="{n}" type="hinge" axis="0 1 0" range="{rng[0]} {rng[1]}" stiffness="{k:.4g} {a:.4g} {b:.4g}"'
               f' springref="{ref}" frictionloss="{fric}" damping="0.5" armature="{PEDAL_ARMATURE}"/>',
               f'    <geom name="{n}" type="mesh" mesh="car_{n}" contype="0" conaffinity="1" condim="3" rgba="0.6 0.6 0.62 1"/>',
+              gsite(n),
               "  </body>"]
     L += [f'  <body name="shifter" pos="{f3(piv["shifter"])}">',
           '    <inertial pos="0 0 0.08" mass="0.3" diaginertia="0.001 0.001 0.0002"/>',
           f'    <joint name="shifter_select" type="hinge" axis="1 0 0" range="{-SHIFT_RANGE} {SHIFT_RANGE}" stiffness="2" damping="0.1" armature="0.001"/>',
           f'    <joint name="shifter_gear" type="hinge" axis="0 1 0" range="{-SHIFT_RANGE} {SHIFT_RANGE}" stiffness="2" damping="0.1" armature="0.001"/>',
           '    <geom name="shifter" type="mesh" mesh="car_shifter" contype="0" conaffinity="1" condim="3" rgba="0.1 0.1 0.1 1"/>',
+          gsite("shifter"),
           "  </body>",
           f'  <body name="handbrake" pos="{f3(piv["handbrake"])}" gravcomp="1">',
           '    <inertial pos="0.12 0 0.03" mass="0.4" diaginertia="0.002 0.002 0.0003"/>',
           f'    <joint name="handbrake" type="hinge" axis="0 1 0" range="{HANDBRAKE_RANGE[0]} {HANDBRAKE_RANGE[1]}"'
           f' stiffness="0" frictionloss="{HANDBRAKE_FRICTION}" damping="0.2" armature="0.001"/>',
           '    <geom name="handbrake" type="mesh" mesh="car_handbrake" contype="0" conaffinity="1" condim="3" rgba="0.1 0.1 0.1 1"/>',
+          gsite("handbrake"),
           "  </body>",
           "</mujocoinclude>"]
     (HERE / "cockpit_body.xml").write_text("\n".join(L) + "\n")

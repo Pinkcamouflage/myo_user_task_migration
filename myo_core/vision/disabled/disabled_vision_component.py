@@ -21,9 +21,10 @@ class DisabledVisionComponent(MyoComponent):
             )
 
     def modify_rl_cfg(self, cfg: RslRlOnPolicyRunnerCfg) -> None:
-        cfg.actor.class_name = "MLPModel"
-
-        cfg.obs_groups = {
-          "actor": ("agent_state", "task_state"),
-          "critic": ("agent_state", "task_state")
-        }
+        # Keep a task's own model/obs routing (e.g. FiLM with a condition group); the runner
+        # default is already MLPModel.
+        if not cfg.obs_groups:
+            cfg.obs_groups = {
+              "actor": ("agent_state", "task_state"),
+              "critic": ("agent_state", "task_state")
+            }

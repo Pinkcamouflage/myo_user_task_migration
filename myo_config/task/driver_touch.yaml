@@ -1,0 +1,7 @@
+# Stage 1 of the driving curriculum: per limb, touch/grasp the commanded control element.
+# All fields: myo_core/task/driver_touch/driver_touch_task_config.py
+
+defaults:
+  - _self_
+
+max_active_limbs: 1     # curriculum: raise to 4 for the full driving posture

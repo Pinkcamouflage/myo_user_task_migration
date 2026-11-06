@@ -1,0 +1,356 @@
+"""Stage 1 of the driving curriculum: conditioned touching/grasping of the car's controls.
+
+Condition (obs group "condition"): one slot per limb (LIMBS), each
+  [one-hot ELEMENTS | one-hot MODES | value]. Stage 1 always uses mode "touch", value 0.
+The car is fixed; control positions are constant in the world, so the condition alone
+tells the policy where to go. Per-episode task state lives in env.metadata["driver_cmd"].
+"""
+from __future__ import annotations
+
+import mujoco
+import torch
+
+from mjlab.actuator import XmlActuatorCfg
+from mjlab.actuator.actuator import TransmissionType
+from mjlab.entity import EntityArticulationInfoCfg, EntityCfg
+from mjlab.envs import ManagerBasedRlEnv, ManagerBasedRlEnvCfg
+from mjlab.envs.mdp import Entity
+from mjlab.envs.mdp import terminations as mdp_terminations
+from mjlab.managers import EventTermCfg, MetricsTermCfg, RewardTermCfg
+from mjlab.managers.observation_manager import ObservationGroupCfg, ObservationTermCfg
+from mjlab.managers.scene_entity_config import SceneEntityCfg
+from mjlab.managers.termination_manager import TerminationTermCfg
+from mjlab.rl import RslRlOnPolicyRunnerCfg
+from mjlab.sensor import ContactMatch, ContactSensorCfg
+from mjlab.viewer.viewer_config import ViewerConfig
+
+import myo_core.common as myo
+from myo_core.rl import FiLMModelCfg
+from ..school_finger.school_finger_task_component import joint_couplings
+from ..task_registry import myo_register_task
+from .driver_touch_task_config import ELEMENTS, LIMBS, MODES, DriverTouchTaskConfig
+
+ENTITY = "driver"
+CAR_JOINTS = ("steering", "clutch_pedal", "brake_pedal", "gas_pedal", "shifter_select", "shifter_gear", "handbrake")
+VISUAL_ONLY = ("car_interior_ref", "car_driver_seat")
+
+_HAND = ("firstmc", "proximal_thumb", "distal_thumb", "secondmc", "thirdmc", "fourthmc", "fifthmc",
+         *(f"{p}ph{i}" for i in (2, 3, 4, 5) for p in ("prox", "mid", "dist")))
+# grasp = fraction of these groups touching the target
+_GRASP_GROUPS = {
+    "palm": ("secondmc", "thirdmc", "fourthmc", "fifthmc"),
+    "thumb": ("firstmc", "proximal_thumb", "distal_thumb"),
+    **{f"finger{i}": (f"proxph{i}", f"midph{i}", f"distph{i}") for i in (2, 3, 4, 5)},
+}
+LIMB_BODIES = {
+    "right_hand": _HAND,
+    "left_hand": tuple(b + "_l" for b in _HAND),
+    "right_foot": ("calcn_r", "toes_r"),
+    "left_foot": ("calcn_l", "toes_l"),
+}
+# effector point = mean of these bodies' origins (palm: CMC3 + MCP3, foot: MTP = ball of foot)
+LIMB_EFFECTOR = {
+    "right_hand": ("thirdmc", "proxph3"),
+    "left_hand": ("thirdmc_l", "proxph3_l"),
+    "right_foot": ("toes_r",),
+    "left_foot": ("toes_l",),
+}
+PRIMARY = tuple(b for limb in LIMBS for b in LIMB_BODIES[limb])
+TARGET_ELEMENTS = ELEMENTS[1:]
+SLOT = len(ELEMENTS) + len(MODES) + 1
+
+
+# ----------------------------------------------------------------------------- task state
+def _state(env: ManagerBasedRlEnv) -> dict:
+    st = env.metadata.get("driver_cmd")
+    if st is None:
+        st = {"cmd": torch.zeros(env.num_envs, len(LIMBS), dtype=torch.long, device=env.device)}
+        env.metadata["driver_cmd"] = st
+    return st
+
+
+def sample_commands(env: ManagerBasedRlEnv, env_ids: torch.Tensor | None, allowed: list[list[bool]],
+                    max_active: int) -> None:
+    """For each env: pick 1..max_active limbs, give each a random allowed element, others "none"."""
+    st = _state(env)
+    if env_ids is None:
+        env_ids = torch.arange(env.num_envs, device=env.device)
+    n, L = len(env_ids), len(LIMBS)
+    allow = torch.tensor(allowed, dtype=torch.bool, device=env.device)          # [L, E]
+    can = allow[:, 1:].any(-1)                                                 # limbs with any target
+    k = torch.randint(1, max_active + 1, (n,), device=env.device)
+    score = torch.rand(n, L, device=env.device).masked_fill(~can, -1.0)
+    rank = score.argsort(dim=-1, descending=True).argsort(dim=-1)              # 0 = picked first
+    active = (rank < k[:, None]) & can
+    elem = 1 + (torch.rand(n, L, len(ELEMENTS) - 1, device=env.device) * allow[:, 1:]).argmax(-1)  # never "none"
+    st["cmd"][env_ids] = torch.where(active, elem, torch.zeros_like(elem))
+
+
+def reset_seated(env: ManagerBasedRlEnv, env_ids: torch.Tensor | None, asset_cfg: SceneEntityCfg,
+                 dependent_cfg: SceneEntityCfg, car_cfg: SceneEntityCfg, key_ind: list[float],
+                 couplings: list[tuple], noise: float, allowed: list[list[bool]], max_active: int) -> None:
+    """Seated keyframe + uniform noise on body joints (couplings kept consistent), controls in
+    their rest position, zero velocity; then draw new commands."""
+    asset: Entity = env.scene[asset_cfg.name]
+    if env_ids is None:
+        env_ids = torch.arange(env.num_envs, device=env.device)
+    lim = asset.data.soft_joint_pos_limits[env_ids][:, asset_cfg.joint_ids]
+    q0 = torch.tensor(key_ind, device=env.device).expand(len(env_ids), -1)
+    q_ind = (q0 + noise * (2 * torch.rand_like(q0) - 1)).clamp(lim[..., 0], lim[..., 1])
+    q_dep = torch.stack([dq0 + sum(c * (q_ind[:, i] - iq0) ** k for k, c in enumerate(cs))
+                         for _, i, cs, dq0, iq0 in couplings], dim=1)
+    q_car = torch.zeros(len(env_ids), len(car_cfg.joint_ids), device=env.device)
+    q = torch.cat([q_ind, q_dep, q_car], dim=1)
+    ids = list(asset_cfg.joint_ids) + list(dependent_cfg.joint_ids) + list(car_cfg.joint_ids)
+    asset.write_joint_state_to_sim(q, torch.zeros_like(q), env_ids=env_ids,
+                                   joint_ids=torch.tensor(ids, device=env.device))
+    sample_commands(env, env_ids, allowed, max_active)
+
+
+# ----------------------------------------------------------------------------- geometry
+def _effectors(env, asset_cfg: SceneEntityCfg) -> torch.Tensor:
+    """[B, L, 3] effector points; asset_cfg.body_ids = concatenated LIMB_EFFECTOR bodies."""
+    pos = env.scene[asset_cfg.name].data.body_link_pos_w[:, asset_cfg.body_ids]
+    out, i = [], 0
+    for limb in LIMBS:
+        n = len(LIMB_EFFECTOR[limb])
+        out.append(pos[:, i:i + n].mean(1))
+        i += n
+    return torch.stack(out, 1)
+
+
+def _target_points(env, eff: torch.Tensor, site_cfg: SceneEntityCfg, rim_axis, rim_radius) -> torch.Tensor:
+    """[B, L, 3] commanded grip point per limb (rim: closest rim point to the effector)."""
+    sites = env.scene[site_cfg.name].data.site_pos_w[:, site_cfg.site_ids]   # [B, 6, 3] in TARGET_ELEMENTS order
+    centre = sites[:, :1]
+    axis = torch.tensor(rim_axis, device=env.device)
+    rel = eff - centre
+    radial = rel - (rel @ axis)[..., None] * axis
+    rim = centre + rim_radius * radial / radial.norm(dim=-1, keepdim=True).clamp_min(1e-6)
+    pts = torch.cat([rim[:, :, None], sites[:, None, 1:].expand(-1, len(LIMBS), -1, -1)], 2)  # [B, L, 6, 3]
+    cmd = _state(env)["cmd"].clamp_min(1) - 1
+    return pts.gather(2, cmd[..., None, None].expand(-1, -1, 1, 3)).squeeze(2)
+
+
+def _distance(env, asset_cfg, site_cfg, rim_axis, rim_radius) -> torch.Tensor:
+    eff = _effectors(env, asset_cfg)
+    return (_target_points(env, eff, site_cfg, rim_axis, rim_radius) - eff).norm(dim=-1)   # [B, L]
+
+
+def _segment_contacts(env) -> torch.Tensor:
+    """[B, E-1, len(PRIMARY)] bool: primary body touches element (sensor per element)."""
+    st = _state(env)
+    if "primary_idx" not in st:   # sensor primary order -> PRIMARY order, resolved once
+        names = [n.split("/")[-1] for n in env.scene["touch_steering_wheel"].primary_names]
+        st["primary_idx"] = torch.tensor([names.index(b) for b in PRIMARY], device=env.device)
+    found = torch.stack([env.scene[f"touch_{e}"].data.found for e in TARGET_ELEMENTS], 1)
+    return found[..., st["primary_idx"]] > 0
+
+
+def _limb_scores(env) -> tuple[torch.Tensor, torch.Tensor]:
+    """touch [B, L, E-1] (limb touches element) and grasp [B, L, E-1] (group fraction; feet = touch)."""
+    seg = _segment_contacts(env)
+    touch, grasp, i = [], [], 0
+    for limb in LIMBS:
+        bodies = LIMB_BODIES[limb]
+        s = seg[..., i:i + len(bodies)]
+        touch.append(s.any(-1))
+        if limb.endswith("hand"):
+            sfx = "_l" if limb == "left_hand" else ""
+            groups = [s[..., [bodies.index(b + sfx) for b in g]].any(-1) for g in _GRASP_GROUPS.values()]
+            grasp.append(torch.stack(groups, -1).float().mean(-1))
+        else:
+            grasp.append(s.any(-1).float())
+        i += len(bodies)
+    return torch.stack(touch, 1), torch.stack(grasp, 1)
+
+
+def _of_target(x: torch.Tensor, cmd: torch.Tensor) -> torch.Tensor:
+    """Select element (cmd-1) per limb from [B, L, E-1]; 0 where cmd is none."""
+    v = x.float().gather(2, (cmd.clamp_min(1) - 1)[..., None]).squeeze(2)
+    return v * (cmd > 0)
+
+
+def _mean_active(v: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
+    return (v * mask).sum(-1) / mask.sum(-1).clamp_min(1)
+
+
+# ----------------------------------------------------------------------------- observations
+def condition_obs(env: ManagerBasedRlEnv) -> torch.Tensor:
+    cmd = _state(env)["cmd"]
+    onehot = torch.nn.functional.one_hot(cmd, len(ELEMENTS)).float()
+    mode = torch.zeros(*cmd.shape, len(MODES), device=env.device)
+    mode[..., MODES.index("touch")] = 1.0
+    return torch.cat([onehot, mode, torch.zeros(*cmd.shape, 1, device=env.device)], -1).flatten(1)
+
+
+def touch_obs(env: ManagerBasedRlEnv) -> torch.Tensor:
+    """log(1 + |net contact force|) per hand segment / foot body, any contact partner."""
+    f = env.scene["touch_any"].data.force          # [B, P, 3]
+    return torch.log1p(f.norm(dim=-1))
+
+
+def distance_obs(env, asset_cfg, site_cfg, rim_axis, rim_radius) -> torch.Tensor:
+    return _distance(env, asset_cfg, site_cfg, rim_axis, rim_radius) * (_state(env)["cmd"] > 0)
+
+
+def target_contact_obs(env) -> torch.Tensor:
+    _, grasp = _limb_scores(env)
+    return _of_target(grasp, _state(env)["cmd"])
+
+
+# ----------------------------------------------------------------------------- rewards
+def reach_reward(env, asset_cfg, site_cfg, rim_axis, rim_radius, sigma) -> torch.Tensor:
+    cmd = _state(env)["cmd"]
+    d = _distance(env, asset_cfg, site_cfg, rim_axis, rim_radius)
+    return _mean_active(torch.exp(-d / sigma), (cmd > 0).float())
+
+
+def contact_reward(env) -> torch.Tensor:
+    cmd = _state(env)["cmd"]
+    touch, _ = _limb_scores(env)
+    return _mean_active(_of_target(touch, cmd), (cmd > 0).float())
+
+
+def grasp_reward(env) -> torch.Tensor:
+    cmd = _state(env)["cmd"]
+    _, grasp = _limb_scores(env)
+    hands = torch.tensor([l.endswith("hand") for l in LIMBS], device=env.device)
+    return _mean_active(_of_target(grasp, cmd), ((cmd > 0) & hands).float())
+
+
+def wrong_contact_penalty(env, include_idle: bool) -> torch.Tensor:
+    """Number of (limb, element) contacts with elements other than the limb's target."""
+    cmd = _state(env)["cmd"]
+    touch, _ = _limb_scores(env)
+    wrong = touch.float()
+    wrong = wrong - wrong * torch.nn.functional.one_hot(cmd.clamp_min(1) - 1, len(TARGET_ELEMENTS)) * (cmd > 0)[..., None]
+    limbs = torch.ones_like(cmd, dtype=torch.bool) if include_idle else cmd > 0
+    return (wrong.sum(-1) * limbs).sum(-1)
+
+
+def effort(env, asset_cfg: SceneEntityCfg) -> torch.Tensor:
+    return env.scene[asset_cfg.name].data.tendon_effort_target.square().sum(-1)
+
+
+@myo_register_task("driver_touch")
+class DriverTouchTaskComponent(myo.MyoComponent):
+    def __init__(self, cfg: DriverTouchTaskConfig):
+        self.cfg = cfg
+        spec = mujoco.MjSpec.from_file(cfg.model_path)
+        if not cfg.visual_interior:
+            for n in VISUAL_ONLY:
+                spec.delete(spec.geom(n))
+                spec.delete(spec.mesh(n))
+        model = spec.compile()
+
+        names = myo.myo_get_model_names(model)
+        self.body_joints = [j for j in names.independent_joint_names if j not in CAR_JOINTS]
+        self.couplings = joint_couplings(model, self.body_joints)
+        key = model.key("seated").qpos
+        self.key_ind = [float(key[model.joint(j).qposadr[0]]) for j in self.body_joints]
+        self.muscle_tendons = [model.tendon(model.actuator_trnid[i, 0]).name for i in range(model.nu)
+                               if model.actuator_trntype[i] == mujoco.mjtTrn.mjTRN_TENDON]
+        data = mujoco.MjData(model)
+        mujoco.mj_forward(model, data)
+        self.rim_axis = data.site("steering_rim").xmat.reshape(3, 3)[:, 2].tolist()
+        self.rim_radius = float(model.site("steering_rim").size[0])
+        for limb, elems in cfg.limb_targets.items():
+            bad = set(elems) - set(TARGET_ELEMENTS)
+            if limb not in LIMBS or bad:
+                raise ValueError(f"limb_targets: unknown limb '{limb}' or elements {bad}")
+        self.allowed = [[e == "none" or e in cfg.limb_targets.get(limb, ()) for e in ELEMENTS] for limb in LIMBS]
+        for k in list(spec.keys):   # read above; reset_seated sets every joint, mjlab adds its own key
+            spec.delete(k)
+        self.spec = myo.mjspec_to_string(spec, cfg.model_path)
+
+    def modify_env_cfg(self, cfg: ManagerBasedRlEnvCfg, play: bool) -> None:
+        c = self.cfg
+        cfg.sim.mujoco.timestep = c.sim_timestep
+        cfg.decimation = c.decimation
+        cfg.episode_length_s = c.episode_length_s
+
+        cfg.scene.entities[ENTITY] = EntityCfg(
+            spec_fn=lambda: myo.mjspec_from_string(self.spec),
+            articulation=EntityArticulationInfoCfg(actuators=(
+                XmlActuatorCfg(target_names_expr=tuple(self.muscle_tendons),
+                               transmission_type=TransmissionType.TENDON),
+            )),
+        )
+        primary = ContactMatch(mode="body", pattern=tuple(f"^{b}$" for b in PRIMARY), entity=ENTITY)
+        cfg.scene.sensors = (*cfg.scene.sensors,
+            ContactSensorCfg(name="touch_any", primary=primary, fields=("found", "force"), reduce="netforce"),
+            *(ContactSensorCfg(name=f"touch_{e}", primary=primary,
+                               secondary=ContactMatch(mode="subtree", pattern=e, entity=ENTITY),
+                               fields=("found",), reduce="none", num_slots=1) for e in TARGET_ELEMENTS))
+
+        body = SceneEntityCfg(ENTITY, joint_names=self.body_joints, preserve_order=True)
+        dependent = SceneEntityCfg(ENTITY, joint_names=[cp[0] for cp in self.couplings], preserve_order=True)
+        car = SceneEntityCfg(ENTITY, joint_names=list(CAR_JOINTS), preserve_order=True)
+        eff = SceneEntityCfg(ENTITY, body_names=[b for l in LIMBS for b in LIMB_EFFECTOR[l]], preserve_order=True)
+        sites = SceneEntityCfg(ENTITY, site_names=["steering_rim", *(f"grip_{e}" for e in TARGET_ELEMENTS[1:])],
+                               preserve_order=True)
+        geo = {"asset_cfg": eff, "site_cfg": sites, "rim_axis": self.rim_axis, "rim_radius": self.rim_radius}
+
+        cfg.observations.update({
+            "agent_state": ObservationGroupCfg(terms={       # proprioception only
+                "qpos": ObservationTermCfg(func=myo.joint_qpos, params={"asset_cfg": body}),
+                "qvel": ObservationTermCfg(func=myo.joint_qvel, params={"asset_cfg": body}),
+                "act": ObservationTermCfg(func=myo.act, params={"asset_cfg": body}),
+                "touch": ObservationTermCfg(func=touch_obs),
+            }),
+            "task_state": ObservationGroupCfg(terms={        # privileged, critic only
+                "controls": ObservationTermCfg(func=myo.joint_qpos, params={"asset_cfg": car}),
+                "distance": ObservationTermCfg(func=distance_obs, params=geo),
+                "target_contact": ObservationTermCfg(func=target_contact_obs),
+            }),
+            "condition": ObservationGroupCfg(terms={"slots": ObservationTermCfg(func=condition_obs)}),
+        })
+
+        cfg.actions["muscles"] = myo.MyoMuscleActivationActionCfg(entity_name=ENTITY, actuator_names=self.muscle_tendons)
+
+        w = c.reward_weights
+        cfg.rewards.update({
+            "reach": RewardTermCfg(func=reach_reward, params={**geo, "sigma": c.reach_sigma}, weight=w.get("reach", 0.0)),
+            "contact": RewardTermCfg(func=contact_reward, weight=w.get("contact", 0.0)),
+            "grasp": RewardTermCfg(func=grasp_reward, weight=w.get("grasp", 0.0)),
+            "wrong_contact": RewardTermCfg(func=wrong_contact_penalty, params={"include_idle": c.penalize_idle_contacts},
+                                           weight=w.get("wrong_contact", 0.0)),
+            "effort": RewardTermCfg(func=effort, params={"asset_cfg": body}, weight=w.get("effort", 0.0)),
+        })
+        unknown = set(w) - set(cfg.rewards)
+        if unknown:
+            raise ValueError(f"reward_weights: unknown terms {unknown}")
+
+        cmd = {"allowed": self.allowed, "max_active": c.max_active_limbs}
+        cfg.events["reset_seated"] = EventTermCfg(
+            func=reset_seated, mode="reset",
+            params={"asset_cfg": body, "dependent_cfg": dependent, "car_cfg": car, "key_ind": self.key_ind,
+                    "couplings": self.couplings, "noise": c.reset_noise, **cmd})
+        cfg.events["resample_command"] = EventTermCfg(
+            func=sample_commands, mode="interval", interval_range_s=c.command_resample_s, params=cmd)
+
+        cfg.terminations["time_out"] = TerminationTermCfg(func=mdp_terminations.time_out, time_out=True)
+
+        cfg.metrics.update({
+            "reach": MetricsTermCfg(func=reach_reward, params={**geo, "sigma": c.reach_sigma}),
+            "contact": MetricsTermCfg(func=contact_reward),
+            "grasp": MetricsTermCfg(func=grasp_reward),
+        })
+
+        cfg.viewer = ViewerConfig(origin_type=ViewerConfig.OriginType.WORLD, lookat=(0.45, 0.0, 0.7),
+                                  distance=1.6, elevation=-25.0, azimuth=205.0, width=1920, height=1080)
+
+    def modify_rl_cfg(self, cfg: RslRlOnPolicyRunnerCfg) -> None:
+        c = self.cfg
+        if c.use_film:
+            cfg.actor = FiLMModelCfg(**{**vars(cfg.actor), "class_name": FiLMModelCfg.class_name,
+                                        "hidden_dims": tuple(c.actor_hidden_dims),
+                                        "condition_hidden_dims": tuple(c.condition_hidden_dims)})
+            cfg.critic = FiLMModelCfg(**{**vars(cfg.critic), "class_name": FiLMModelCfg.class_name,
+                                         "hidden_dims": tuple(c.critic_hidden_dims),
+                                         "condition_hidden_dims": tuple(c.condition_hidden_dims)})
+        else:
+            cfg.actor.hidden_dims, cfg.critic.hidden_dims = tuple(c.actor_hidden_dims), tuple(c.critic_hidden_dims)
+        cfg.obs_groups = {"actor": ("agent_state", "condition"),
+                          "critic": ("agent_state", "task_state", "condition")}
