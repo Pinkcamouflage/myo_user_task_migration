@@ -342,6 +342,9 @@ class DriverTouchTaskComponent(myo.MyoComponent):
 
         cmd_cap = {"max_active": c.max_active_limbs, "curriculum": tuple(c.active_limbs_curriculum)}
         cfg.terminations["time_out"] = TerminationTermCfg(func=mdp_terminations.time_out, time_out=True)
+        # A rare physics blow-up in one of thousands of envs (strong co-contraction against
+        # contacts) would otherwise put NaN into the batch and abort training: reset that env.
+        cfg.terminations["nan"] = TerminationTermCfg(func=mdp_terminations.nan_detection)
 
         cfg.metrics.update({
             "reach": MetricsTermCfg(func=reach_reward, params={**geo, "sigma": c.reach_sigma}),
