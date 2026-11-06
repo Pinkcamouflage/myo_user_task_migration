@@ -50,6 +50,17 @@ BOXES = {
     "firewall":    ((1.02, 0.36, 0.42), (0.03, 0.3, 0.24), (0, 0, 0)),
 }
 
+# Half-spaces that keep the arms inside the cabin (planes: cheap vs. capsules). Car frame,
+# (point, normal into the cabin). Measured on the interior mesh on the driver side: door trim
+# y~0.70 (armrest to 0.56), dash x~0.54 (instrument hood to 0.43), headliner z~1.09.
+# Collision bit 2: arm capsules have contype 2, hand capsules 3, nothing else sees these.
+ARM_PLANES = {
+    "door":      ((0.0, 0.66, 0.0), (0, -1, 0)),
+    "passenger": ((0.0, -0.40, 0.0), (0, 1, 0)),
+    "dash":      ((0.50, 0.0, 0.0), (-1, 0, 0)),
+    "roof":      ((0.0, 0.0, 1.08), (0, 0, -1)),
+}
+
 # Joints: hinge range (rad), spring stiffness (Nm/rad), damping. Calibration knobs.
 STEER_RANGE = 4.7   # ~1.5 turns each way
 # Pedal feel: target pad force [N] at fractions of travel, fitted to MuJoCo's cubic joint
@@ -203,6 +214,9 @@ def main():
         if n in ("seat", "backrest"):
             c = (c[0] + SEAT_FORWARD, c[1], c[2])
         L.append(f'  <geom name="car_{n}" type="box" pos="{f3(c)}" size="{f3(h)}" euler="{f3(e)}" rgba="0.5 0.5 0.55 0.4" {col}/>')
+    for n, (pt, nrm) in ARM_PLANES.items():
+        L.append(f'  <geom name="arm_plane_{n}" type="plane" size="0 0 0.01" pos="{f3(pt)}" zaxis="{f3(nrm)}"'
+                 ' contype="0" conaffinity="2" condim="3" group="4" rgba="0.9 0.5 0.2 0.15"/>')
     for n in ("blinker_stalk", "wiper_stalk"):
         L.append(f'  <geom name="car_{n}" type="mesh" mesh="car_{n}" pos="{f3(piv[n])}" {vis} group="1" rgba="0.1 0.1 0.1 1"/>')
     L += [f'  <body name="steering_wheel" pos="{f3(piv["steering_wheel"])}">',

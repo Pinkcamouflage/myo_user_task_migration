@@ -82,9 +82,37 @@ def fix_mesh_path(mesh):
         mesh.set("file", MYO_MESHES + f.removeprefix("../myo_sim/meshes/"))
 
 
+TOUCH_MARGIN = 0.004   # touch sites are the hand's collision shapes grown by this [m]
+HAND_BODIES = {"firstmc", "proximal_thumb", "distal_thumb", "secondmc", "thirdmc", "fourthmc", "fifthmc",
+               *(f"{p}ph{i}" for p in ("prox", "mid", "dist") for i in (2, 3, 4, 5))}
+
+
+def add_touch_sites(root):
+    """One touch site per hand collision shape (palm = metacarpals, every phalanx, thumb).
+    Returns the site names. Several shapes on one body (phalanx + fingertip pad) get _0, _1."""
+    names = []
+    for b in root.iter("body"):
+        if b.get("name") not in HAND_BODIES:
+            continue
+        shapes = [g for g in b.findall("geom") if g.get("class") == "hand_skin" and g.get("name") != "fingertip_contact"]
+        for i, g in enumerate(shapes):
+            size = _f(g.get("size"))
+            gtype = g.get("type", "capsule")
+            size = [s + TOUCH_MARGIN for s in size] if gtype == "ellipsoid" else [size[0] + TOUCH_MARGIN, *size[1:]]
+            name = f"touch_{b.get('name')}" + (f"_{i}" if len(shapes) > 1 else "")
+            site = ET.Element("site", name=name, type=gtype, size=_s(size), group="4", rgba="0.2 0.9 0.2 0.3")
+            for k in ("pos", "euler", "quat", "fromto"):
+                if g.get(k):
+                    site.set(k, g.get(k))
+            b.append(site)
+            names.append(name)
+    return names
+
+
 def build_arms():
     body = ET.parse(ARM / f"{ARM_SRC}_body.xml")
     thorax = body.getroot().find(".//body[@name='thorax']")
+    touch = add_touch_sites(body.getroot())          # before mirroring: the left hand gets them too
     meshes = set()
     left = copy.deepcopy(thorax.find("body[@name='clavicle']"))
     mirror_subtree(left, meshes)
@@ -98,6 +126,10 @@ def build_arms():
     src = ET.parse(ARM / f"{ARM_SRC}_assets.xml").getroot()
     for m in src.iter("mesh"):
         fix_mesh_path(m)
+    # Collision bits: 1 = cockpit (conaffinity 1), 2 = cabin planes (conaffinity 2).
+    # Arm capsules only hit the planes, hands hit both. Neither collides with the body itself.
+    src.find(".//default[@class='arm_skin']/geom").set("contype", "2")
+    src.find(".//default[@class='hand_skin']/geom").set("contype", "3")
     _write(src, HERE / f"{ARM_SRC}_assets.xml", f"{ARM_SRC}_assets.xml with current myo_sim mesh paths")
 
     out = ET.Element("mujocoinclude")
@@ -136,7 +168,13 @@ def build_arms():
         g.set("tendon", g.get("tendon") + SUFFIX)
         act.append(g)
     _write(out, HERE / "mobl_arms_left_assets.xml", f"mirror of {ARM_SRC} as the left arm")
-    return len(act)
+
+    sensors = ET.Element("mujocoinclude")
+    sec = ET.SubElement(sensors, "sensor")
+    for name in touch + [n + SUFFIX for n in touch]:
+        ET.SubElement(sec, "touch", name=name, site=name)
+    _write(sensors, HERE / "hand_touch_sensors.xml", "touch sensors on every hand segment, both hands")
+    return len(act), len(touch)
 
 
 def build_legs():
@@ -164,5 +202,5 @@ def _write(root, path, what):
 
 
 if __name__ == "__main__":
-    print("muscles per arm:", build_arms())
+    print("muscles per arm, touch sensors per hand:", build_arms())
     build_legs()

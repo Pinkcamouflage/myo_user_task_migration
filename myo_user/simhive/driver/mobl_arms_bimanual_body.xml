@@ -394,9 +394,9 @@
                                               <site name="FPL-P11" pos="0.0024 -0.0113 -0.0041" />
                                               <geom class="hand_skin" type="ellipsoid" size=".007 .0055 .002" pos=".015 -.018 -.007" euler="0.2 1.57 1.5" rgba="1 1 1 .8" />
                                               <site name="THtip" size="0.005" pos=".010 -.020 -.008" rgba=".8 0 0 1" />
-                                          </body>
-                                      </body>
-                                  </body>
+                                          <site name="touch_distal_thumb_0" type="capsule" size="0.0105" group="4" rgba="0.2 0.9 0.2 0.3" fromto="0 0 0 0.010 -0.018 -0.007" /><site name="touch_distal_thumb_1" type="ellipsoid" size="0.011 0.0095 0.006" group="4" rgba="0.2 0.9 0.2 0.3" pos=".015 -.018 -.007" euler="0.2 1.57 1.5" /></body>
+                                      <site name="touch_proximal_thumb" type="capsule" size="0.0125" group="4" rgba="0.2 0.9 0.2 0.3" fromto="0 0 0 0.014 -0.0259 -0.0101" /></body>
+                                  <site name="touch_firstmc" type="capsule" size="0.0135" group="4" rgba="0.2 0.9 0.2 0.3" fromto="-.002 0.004 0.003 0.0165 -0.0292 -0.0127" /></body>
                               </body>
                               <body name="trapezoid" pos="0.009143 -0.004062 -0.002464">
                                   <geom mesh="trapezoid" name="trapezoid" type="mesh" />
@@ -493,10 +493,10 @@
                                               
                                               <geom name="fingertip_contact" class="hand_skin" size="0.00001" type="sphere" pos="0.024 -0.149 -0.0065" />
                                               <site name="IFtip" size="0.005" pos=".002 -.018 -.00" rgba="0 0.8 0 1" />
-                                          </body>
-                                      </body>
-                                  </body>
-                              </body>
+                                          <site name="touch_distph2" type="capsule" size="0.011 0.008" group="4" rgba="0.2 0.9 0.2 0.3" pos="0.001 -0.008 0.00" euler="1.5 0.14 -.35" /></body>
+                                      <site name="touch_midph2" type="capsule" size="0.012 0.012" group="4" rgba="0.2 0.9 0.2 0.3" pos="0.0013 -0.012 0.00" euler="1.5 0.14 -.35" /></body>
+                                  <site name="touch_proxph2" type="capsule" size="0.013 0.02" group="4" rgba="0.2 0.9 0.2 0.3" pos="0.004 -0.0210 0.00362" euler="1.45 0.15 -.35" /></body>
+                              <site name="touch_secondmc" type="capsule" size="0.014 0.028" group="4" rgba="0.2 0.9 0.2 0.3" euler="1.42 0.15 -.1" /></body>
                               
                               <body name="thirdmc" pos="0.000477 -0.039239 0.007377">
                                   <geom name="3mcskin" class="hand_skin" size="0.010 0.028" euler="1.42 0.01 0" pos="0 0 0" />
@@ -577,10 +577,10 @@
                                               <site name="EDC3-P9" pos="0.0008 -0.0058 0.0041" />
                                               <geom class="hand_skin" type="ellipsoid" size=".0055 .008 .002" pos="0.002 -.019 0.003" euler="0.2 0 0.0" rgba="1 1 1 .8" />
                                               <site name="MFtip" size="0.005" pos=".002 -.019 -.001" rgba="0 0 0.8 1" />
-                                          </body>
-                                      </body>
-                                  </body>
-                              </body>
+                                          <site name="touch_distph3_0" type="capsule" size="0.011 0.008" group="4" rgba="0.2 0.9 0.2 0.3" pos="0.0013 -0.009 -.002" euler="1.6 .05 0" /><site name="touch_distph3_1" type="ellipsoid" size="0.0095 0.012 0.006" group="4" rgba="0.2 0.9 0.2 0.3" pos="0.002 -.019 0.003" euler="0.2 0 0.0" /></body>
+                                      <site name="touch_midph3" type="capsule" size="0.012 0.014" group="4" rgba="0.2 0.9 0.2 0.3" pos="0.0012 -0.014 0.00" euler="1.55 0.06 -.35" /></body>
+                                  <site name="touch_proxph3" type="capsule" size="0.013 0.022" group="4" rgba="0.2 0.9 0.2 0.3" pos="0.001 -0.022 0.004" euler="1.5 0.045 -.35" /></body>
+                              <site name="touch_thirdmc" type="capsule" size="0.014 0.028" group="4" rgba="0.2 0.9 0.2 0.3" pos="0 0 0" euler="1.42 0.01 0" /></body>
 
                               
                               <body name="fourthmc" pos="-0.012046 -0.040519 0.003513">
@@ -652,10 +652,10 @@
                                               <site name="EDC4-P9" pos="-0.001 -0.008 0.003" />
                                               <geom class="hand_skin" type="ellipsoid" size=".005 .008 .002" pos="-.004 -.019 0.003" euler="0.2 -.5 0.0" rgba="1 1 1 .8" />
                                               <site name="RFtip" size="0.005" pos="-.001 -.018 .001" rgba="0.8 0.8 0 1" />
-                                          </body>
-                                      </body>
-                                  </body>
-                              </body>
+                                          <site name="touch_distph4_0" type="capsule" size="0.0108 0.008" group="4" rgba="0.2 0.9 0.2 0.3" pos="0.00 -0.01 -.002" euler="1.6 -.1 0" /><site name="touch_distph4_1" type="ellipsoid" size="0.009 0.012 0.006" group="4" rgba="0.2 0.9 0.2 0.3" pos="-.004 -.019 0.003" euler="0.2 -.5 0.0" /></body>
+                                      <site name="touch_midph4" type="capsule" size="0.0115 0.01" group="4" rgba="0.2 0.9 0.2 0.3" pos="-.00 -0.012 -.001" euler="1.58 -.08 0" /></body>
+                                  <site name="touch_proxph4" type="capsule" size="0.0125 0.018" group="4" rgba="0.2 0.9 0.2 0.3" pos="-.001 -0.0200 .0008" euler="1.57 -.08 0" /></body>
+                              <site name="touch_fourthmc" type="capsule" size="0.0135 0.026" group="4" rgba="0.2 0.9 0.2 0.3" pos=".001 0.002 -.00" euler="1.55 -.08 0" /></body>
 
                               
                               <body name="fifthmc" pos="-0.021896 -0.034683 -0.004218">
@@ -733,10 +733,10 @@
                                               <site name="EDM-P9" pos="-0.0023 -0.0033 0.0006" />
                                               <geom class="hand_skin" type="ellipsoid" size=".0045 .006 .002" pos="-.005 -.018 0.000" euler="0.2 -.8 0.0" rgba="1 1 1 .8" />
                                               <site name="LFtip" size="0.005" pos="-.001 -.017 -.003" rgba="0.8 0 0.8 1" />
-                                          </body>
-                                      </body>
-                                  </body>
-                              </body>
+                                          <site name="touch_distph5_0" type="capsule" size="0.01 0.007" group="4" rgba="0.2 0.9 0.2 0.3" pos="-.0002 -0.009 -.002" euler="1.65 -.1 0" /><site name="touch_distph5_1" type="ellipsoid" size="0.0085 0.01 0.006" group="4" rgba="0.2 0.9 0.2 0.3" pos="-.005 -.018 0.000" euler="0.2 -.8 0.0" /></body>
+                                      <site name="touch_midph5" type="capsule" size="0.011 0.009" group="4" rgba="0.2 0.9 0.2 0.3" pos="-.001 -0.011 -.0025" euler="1.68 -.12 0" /></body>
+                                  <site name="touch_proxph5" type="capsule" size="0.012 0.016" group="4" rgba="0.2 0.9 0.2 0.3" pos="-.003 -0.018 -.002" euler="1.68 -.1 0" /></body>
+                              <site name="touch_fifthmc" type="capsule" size="0.0135 0.024" group="4" rgba="0.2 0.9 0.2 0.3" pos=".001 0.002 -.001" euler="1.6 -.13 0" /></body>
                           </body>
                       </body>
                     </body>
@@ -1128,9 +1128,9 @@
                                               <site name="FPL-P11_l" pos="0.0024 -0.0113 0.0041" />
                                               <geom class="hand_skin" type="ellipsoid" size=".007 .0055 .002" pos="0.015 -0.018 0.007" euler="-0.2 -1.57 1.5" rgba="1 1 1 .8" />
                                               <site name="THtip_l" size="0.005" pos="0.01 -0.02 0.008" rgba=".8 0 0 1" />
-                                          </body>
-                                      </body>
-                                  </body>
+                                          <site name="touch_distal_thumb_0_l" type="capsule" size="0.0105" group="4" rgba="0.2 0.9 0.2 0.3" fromto="0 0 -0 0.01 -0.018 0.007" /><site name="touch_distal_thumb_1_l" type="ellipsoid" size="0.011 0.0095 0.006" group="4" rgba="0.2 0.9 0.2 0.3" pos="0.015 -0.018 0.007" euler="-0.2 -1.57 1.5" /></body>
+                                      <site name="touch_proximal_thumb_l" type="capsule" size="0.0125" group="4" rgba="0.2 0.9 0.2 0.3" fromto="0 0 -0 0.014 -0.0259 0.0101" /></body>
+                                  <site name="touch_firstmc_l" type="capsule" size="0.0135" group="4" rgba="0.2 0.9 0.2 0.3" fromto="-0.002 0.004 -0.003 0.0165 -0.0292 0.0127" /></body>
                               </body>
                               <body name="trapezoid_l" pos="0.009143 -0.004062 0.002464">
                                   <geom mesh="trapezoid_l" name="trapezoid_l" type="mesh" />
@@ -1227,10 +1227,10 @@
                                               
                                               <geom name="fingertip_contact_l" class="hand_skin" size="0.00001" type="sphere" pos="0.024 -0.149 0.0065" />
                                               <site name="IFtip_l" size="0.005" pos="0.002 -0.018 0" rgba="0 0.8 0 1" />
-                                          </body>
-                                      </body>
-                                  </body>
-                              </body>
+                                          <site name="touch_distph2_l" type="capsule" size="0.011 0.008" group="4" rgba="0.2 0.9 0.2 0.3" pos="0.001 -0.008 -0" euler="-1.5 -0.14 -0.35" /></body>
+                                      <site name="touch_midph2_l" type="capsule" size="0.012 0.012" group="4" rgba="0.2 0.9 0.2 0.3" pos="0.0013 -0.012 -0" euler="-1.5 -0.14 -0.35" /></body>
+                                  <site name="touch_proxph2_l" type="capsule" size="0.013 0.02" group="4" rgba="0.2 0.9 0.2 0.3" pos="0.004 -0.021 -0.00362" euler="-1.45 -0.15 -0.35" /></body>
+                              <site name="touch_secondmc_l" type="capsule" size="0.014 0.028" group="4" rgba="0.2 0.9 0.2 0.3" euler="-1.42 -0.15 -0.1" /></body>
                               
                               <body name="thirdmc_l" pos="0.000477 -0.039239 -0.007377">
                                   <geom name="3mcskin_l" class="hand_skin" size="0.010 0.028" euler="-1.42 -0.01 0" pos="0 0 -0" />
@@ -1311,10 +1311,10 @@
                                               <site name="EDC3-P9_l" pos="0.0008 -0.0058 -0.0041" />
                                               <geom class="hand_skin" type="ellipsoid" size=".0055 .008 .002" pos="0.002 -0.019 -0.003" euler="-0.2 -0 0" rgba="1 1 1 .8" />
                                               <site name="MFtip_l" size="0.005" pos="0.002 -0.019 0.001" rgba="0 0 0.8 1" />
-                                          </body>
-                                      </body>
-                                  </body>
-                              </body>
+                                          <site name="touch_distph3_0_l" type="capsule" size="0.011 0.008" group="4" rgba="0.2 0.9 0.2 0.3" pos="0.0013 -0.009 0.002" euler="-1.6 -0.05 0" /><site name="touch_distph3_1_l" type="ellipsoid" size="0.0095 0.012 0.006" group="4" rgba="0.2 0.9 0.2 0.3" pos="0.002 -0.019 -0.003" euler="-0.2 -0 0" /></body>
+                                      <site name="touch_midph3_l" type="capsule" size="0.012 0.014" group="4" rgba="0.2 0.9 0.2 0.3" pos="0.0012 -0.014 -0" euler="-1.55 -0.06 -0.35" /></body>
+                                  <site name="touch_proxph3_l" type="capsule" size="0.013 0.022" group="4" rgba="0.2 0.9 0.2 0.3" pos="0.001 -0.022 -0.004" euler="-1.5 -0.045 -0.35" /></body>
+                              <site name="touch_thirdmc_l" type="capsule" size="0.014 0.028" group="4" rgba="0.2 0.9 0.2 0.3" pos="0 0 -0" euler="-1.42 -0.01 0" /></body>
 
                               
                               <body name="fourthmc_l" pos="-0.012046 -0.040519 -0.003513">
@@ -1386,10 +1386,10 @@
                                               <site name="EDC4-P9_l" pos="-0.001 -0.008 -0.003" />
                                               <geom class="hand_skin" type="ellipsoid" size=".005 .008 .002" pos="-0.004 -0.019 -0.003" euler="-0.2 0.5 0" rgba="1 1 1 .8" />
                                               <site name="RFtip_l" size="0.005" pos="-0.001 -0.018 -0.001" rgba="0.8 0.8 0 1" />
-                                          </body>
-                                      </body>
-                                  </body>
-                              </body>
+                                          <site name="touch_distph4_0_l" type="capsule" size="0.0108 0.008" group="4" rgba="0.2 0.9 0.2 0.3" pos="0 -0.01 0.002" euler="-1.6 0.1 0" /><site name="touch_distph4_1_l" type="ellipsoid" size="0.009 0.012 0.006" group="4" rgba="0.2 0.9 0.2 0.3" pos="-0.004 -0.019 -0.003" euler="-0.2 0.5 0" /></body>
+                                      <site name="touch_midph4_l" type="capsule" size="0.0115 0.01" group="4" rgba="0.2 0.9 0.2 0.3" pos="-0 -0.012 0.001" euler="-1.58 0.08 0" /></body>
+                                  <site name="touch_proxph4_l" type="capsule" size="0.0125 0.018" group="4" rgba="0.2 0.9 0.2 0.3" pos="-0.001 -0.02 -0.0008" euler="-1.57 0.08 0" /></body>
+                              <site name="touch_fourthmc_l" type="capsule" size="0.0135 0.026" group="4" rgba="0.2 0.9 0.2 0.3" pos="0.001 0.002 0" euler="-1.55 0.08 0" /></body>
 
                               
                               <body name="fifthmc_l" pos="-0.021896 -0.034683 0.004218">
@@ -1467,10 +1467,10 @@
                                               <site name="EDM-P9_l" pos="-0.0023 -0.0033 -0.0006" />
                                               <geom class="hand_skin" type="ellipsoid" size=".0045 .006 .002" pos="-0.005 -0.018 -0" euler="-0.2 0.8 0" rgba="1 1 1 .8" />
                                               <site name="LFtip_l" size="0.005" pos="-0.001 -0.017 0.003" rgba="0.8 0 0.8 1" />
-                                          </body>
-                                      </body>
-                                  </body>
-                              </body>
+                                          <site name="touch_distph5_0_l" type="capsule" size="0.01 0.007" group="4" rgba="0.2 0.9 0.2 0.3" pos="-0.0002 -0.009 0.002" euler="-1.65 0.1 0" /><site name="touch_distph5_1_l" type="ellipsoid" size="0.0085 0.01 0.006" group="4" rgba="0.2 0.9 0.2 0.3" pos="-0.005 -0.018 -0" euler="-0.2 0.8 0" /></body>
+                                      <site name="touch_midph5_l" type="capsule" size="0.011 0.009" group="4" rgba="0.2 0.9 0.2 0.3" pos="-0.001 -0.011 0.0025" euler="-1.68 0.12 0" /></body>
+                                  <site name="touch_proxph5_l" type="capsule" size="0.012 0.016" group="4" rgba="0.2 0.9 0.2 0.3" pos="-0.003 -0.018 0.002" euler="-1.68 0.1 0" /></body>
+                              <site name="touch_fifthmc_l" type="capsule" size="0.0135 0.024" group="4" rgba="0.2 0.9 0.2 0.3" pos="0.001 0.002 0.001" euler="-1.6 0.13 0" /></body>
                           </body>
                       </body>
                     </body>

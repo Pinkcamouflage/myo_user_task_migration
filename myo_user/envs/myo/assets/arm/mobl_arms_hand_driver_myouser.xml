@@ -6,6 +6,8 @@
     <include file="../../../../simhive/myo_sim/myo_sim/models/leg/assets/myolegs_muscle.xml"/>
     <include file="../../../../simhive/myo_sim/myo_sim/models/contacts/myolegs_contacts.xml"/>
     <include file="../../../../simhive/car/cockpit_assets.xml"/>
+    <include file="../../../../simhive/driver/hand_touch_sensors.xml"/>
+    <include file="../../../../simhive/myo_sim/myo_sim/models/sensors/myolegs_sensors.xml"/>
     <include file="../../../../simhive/driver/driver_keyframe.xml"/>
     <compiler meshdir='../../../../simhive/uitb_sim/' texturedir='../../../../simhive/uitb_sim/'/>
 
