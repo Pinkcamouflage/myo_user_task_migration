@@ -1,0 +1,12 @@
+Car model
+---------
+The meshes in meshes/ are extracted (extract_cockpit.py) from:
+
+This work is based on "2010 BMW M3 (E92)" (https://sketchfab.com/3d-models/2010-bmw-m3-e92-1b61f48d5ebc4d9d94ac5f76ef1aede4)
+by ilvskf (https://sketchfab.com/ilvskf) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+
+Credit the author in videos/renders that show the car.
+
+To regenerate: download the GLB from the link above into
+myo_user/simhive/car/2010-bmw-m3-e92_glb/ (git-ignored) and run
+  .venv/Scripts/python.exe myo_user/simhive/car/extract_cockpit.py

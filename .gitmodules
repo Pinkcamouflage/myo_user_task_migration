@@ -1,0 +1,3 @@
+[submodule "myo_user/simhive/myo_sim"]
+	path = myo_user/simhive/myo_sim
+	url = https://github.com/MyoHub/myo_sim.git

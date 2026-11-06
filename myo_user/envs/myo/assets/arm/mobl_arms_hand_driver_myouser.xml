@@ -1,0 +1,40 @@
+<mujoco model="MoBL arms with hands (both) + myoLeg, seated in a BMW M3 (E92) cockpit">
+    <include file="../../../../simhive/driver/mobl_arms_hand_assets.xml"/>
+    <include file="../../../../simhive/driver/mobl_arms_left_assets.xml"/>
+    <include file="../../../../simhive/driver/myolegs_assets.xml"/>
+    <include file="../../../../simhive/myo_sim/myo_sim/models/leg/assets/myolegs_tendon.xml"/>
+    <include file="../../../../simhive/myo_sim/myo_sim/models/leg/assets/myolegs_muscle.xml"/>
+    <include file="../../../../simhive/myo_sim/myo_sim/models/contacts/myolegs_contacts.xml"/>
+    <include file="../../../../simhive/car/cockpit_assets.xml"/>
+    <include file="../../../../simhive/driver/driver_keyframe.xml"/>
+    <compiler meshdir='../../../../simhive/uitb_sim/' texturedir='../../../../simhive/uitb_sim/'/>
+
+    <worldbody>
+        <!-- Rigid upper body (thorax origin = sternal notch, no lumbar joint) with both MoBL arms,
+             reclined 0.25 rad (14 deg) so the back lies on the backrest. -->
+        <body name="full_body" pos="0 0 1" euler="0 -0.25 0">
+          <include file="../../../../simhive/driver/mobl_arms_bimanual_body.xml"/>
+          <!-- eye 0.2 m above the notch, moves with the torso; quat keeps the gaze level (neck compensates the recline) -->
+          <body name="fixed-eye" pos="0 0 0.2" quat="-0.560776 -0.101414 0.361676 0.737859">
+            <geom name="fixed-eye" quat="0.7106 0.25537 0.616985 0.221728" type="mesh" rgba="1 1 1 0" mesh="eye"/>
+            <camera name="fixed-eye" pos="0 0 0" fovy="75"/>
+          </body>
+        </body>
+
+        <!-- Pelvis welded to the seat (no joint): origin = ASIS midpoint, 0.43 m below / 0.02 m in front of the
+             notch along the reclined torso; pitch -0.35 = seated posterior tilt. -->
+        <body name="seat_pelvis" pos="0.126 0 0.588" euler="0 -0.35 1.5708">
+          <include file="../../../../simhive/myo_sim/myo_sim/models/leg/assets/myolegs_chain.xml"/>
+        </body>
+
+        <!-- Car frame: x forward, y left, z up, origin = car centre on the ground. Placed so the ischia rest
+             ~2 cm (soft tissue) above the seat box and sacrum + upper back on the backrest. Fixed for now. -->
+        <body name="car" pos="0.086 -0.36 0.012">
+          <include file="../../../../simhive/car/cockpit_body.xml"/>
+          <!-- visual-only interior for renders; drop this line for training -->
+          <include file="../../../../simhive/car/cockpit_interior.xml"/>
+        </body>
+
+        <light name="scene_light" directional="true" castshadow="false" cutoff="4" exponent="20" ambient="1 1 1" diffuse="1 1 1" specular="0 0 0" pos="0.5 0.5 3.0"/>
+    </worldbody>
+</mujoco>
