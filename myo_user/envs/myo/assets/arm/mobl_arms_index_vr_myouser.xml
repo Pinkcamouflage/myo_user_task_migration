@@ -7,9 +7,12 @@
     <asset>
         <mesh name="controller-right" file="controller-right.stl"/>
         <!-- <mesh name="controller-left" file="controller-left.stl"/> -->
+        <mesh name="human_body" file="assets/human_lowpoly_norighthand.stl"/>
     </asset>
 
     <worldbody>
+        <!-- static visual skeleton (left arm, legs, skull); group 1 = hidden from vision cameras -->
+        <geom name="body" type="mesh" mesh="human_body" pos="0.082 0 -0.39" euler="0 0 -1.5708" contype="0" conaffinity="0" group="1" rgba="0.8 0.75 0.7 1"/>
         <body name="full_body" pos="0 0 1">
             <include file="../../../../simhive/uitb_sim/assets/mobl_arms_index_vr_body.xml"/>
         </body>

@@ -1,5 +1,8 @@
 <mujoco model="MoBL Arms Index model for mid-air interaction tasks">
     <include file="../../../../simhive/uitb_sim/assets/mobl_arms_index_assets.xml"/>
+    <asset>
+        <mesh name="human_body" file="assets/human_lowpoly_norighthand.stl"/>
+    </asset>
     <compiler meshdir='../../../../simhive/uitb_sim/' texturedir='../../../../simhive/uitb_sim/'/>
 
     <worldbody>
@@ -13,7 +16,8 @@
           <camera name="fixed-eye-cr" pos="0 0 0" fovy="75"/>
         </body>
 
-        <!-- <geom name="body" type="mesh" mesh="human_body" euler="0 0 3.14" contype="0" conaffinity="0"/> -->
+        <!-- static visual skeleton (left arm, legs, skull); group 1 = hidden from vision cameras -->
+        <geom name="body" type="mesh" mesh="human_body" pos="0.082 0 -0.39" euler="0 0 -1.5708" contype="0" conaffinity="0" group="1" rgba="0.8 0.75 0.7 1"/>
         <body name="full_body" pos="0 0 1">
           <include file="../../../../simhive/uitb_sim/assets/mobl_arms_index_body.xml"/>
         </body>
