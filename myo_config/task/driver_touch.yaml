@@ -4,4 +4,3 @@
 defaults:
   - _self_
 
-max_active_limbs: 1     # curriculum: raise to 4 for the full driving posture

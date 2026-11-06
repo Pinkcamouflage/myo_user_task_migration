@@ -69,10 +69,16 @@ def _state(env: ManagerBasedRlEnv) -> dict:
     return st
 
 
+def active_cap(env: ManagerBasedRlEnv, max_active: int, curriculum: tuple[int, ...]) -> int:
+    """Curriculum: 1 active limb, +1 at each step count in `curriculum`, at most max_active."""
+    return min(max_active, 1 + sum(env.common_step_counter >= s for s in curriculum))
+
+
 def sample_commands(env: ManagerBasedRlEnv, env_ids: torch.Tensor | None, allowed: list[list[bool]],
-                    max_active: int) -> None:
-    """For each env: pick 1..max_active limbs, give each a random allowed element, others "none"."""
+                    max_active: int, curriculum: tuple[int, ...] = ()) -> None:
+    """For each env: pick 1..cap limbs, give each a random allowed element, others "none"."""
     st = _state(env)
+    max_active = active_cap(env, max_active, curriculum)
     if env_ids is None:
         env_ids = torch.arange(env.num_envs, device=env.device)
     n, L = len(env_ids), len(LIMBS)
@@ -88,7 +94,8 @@ def sample_commands(env: ManagerBasedRlEnv, env_ids: torch.Tensor | None, allowe
 
 def reset_seated(env: ManagerBasedRlEnv, env_ids: torch.Tensor | None, asset_cfg: SceneEntityCfg,
                  dependent_cfg: SceneEntityCfg, car_cfg: SceneEntityCfg, key_ind: list[float],
-                 couplings: list[tuple], noise: float, allowed: list[list[bool]], max_active: int) -> None:
+                 couplings: list[tuple], noise: float, allowed: list[list[bool]], max_active: int,
+                 curriculum: tuple[int, ...] = ()) -> None:
     """Seated keyframe + uniform noise on body joints (couplings kept consistent), controls in
     their rest position, zero velocity; then draw new commands."""
     asset: Entity = env.scene[asset_cfg.name]
@@ -104,7 +111,7 @@ def reset_seated(env: ManagerBasedRlEnv, env_ids: torch.Tensor | None, asset_cfg
     ids = list(asset_cfg.joint_ids) + list(dependent_cfg.joint_ids) + list(car_cfg.joint_ids)
     asset.write_joint_state_to_sim(q, torch.zeros_like(q), env_ids=env_ids,
                                    joint_ids=torch.tensor(ids, device=env.device))
-    sample_commands(env, env_ids, allowed, max_active)
+    sample_commands(env, env_ids, allowed, max_active, curriculum)
 
 
 # ----------------------------------------------------------------------------- geometry
@@ -312,6 +319,8 @@ class DriverTouchTaskComponent(myo.MyoComponent):
         w = c.reward_weights
         cfg.rewards.update({
             "reach": RewardTermCfg(func=reach_reward, params={**geo, "sigma": c.reach_sigma}, weight=w.get("reach", 0.0)),
+            "reach_coarse": RewardTermCfg(func=reach_reward, params={**geo, "sigma": c.reach_coarse_sigma},
+                                          weight=w.get("reach_coarse", 0.0)),
             "contact": RewardTermCfg(func=contact_reward, weight=w.get("contact", 0.0)),
             "grasp": RewardTermCfg(func=grasp_reward, weight=w.get("grasp", 0.0)),
             "wrong_contact": RewardTermCfg(func=wrong_contact_penalty, params={"include_idle": c.penalize_idle_contacts},
@@ -322,7 +331,8 @@ class DriverTouchTaskComponent(myo.MyoComponent):
         if unknown:
             raise ValueError(f"reward_weights: unknown terms {unknown}")
 
-        cmd = {"allowed": self.allowed, "max_active": c.max_active_limbs}
+        cmd = {"allowed": self.allowed, "max_active": c.max_active_limbs,
+               "curriculum": tuple(c.active_limbs_curriculum)}
         cfg.events["reset_seated"] = EventTermCfg(
             func=reset_seated, mode="reset",
             params={"asset_cfg": body, "dependent_cfg": dependent, "car_cfg": car, "key_ind": self.key_ind,
@@ -330,12 +340,15 @@ class DriverTouchTaskComponent(myo.MyoComponent):
         cfg.events["resample_command"] = EventTermCfg(
             func=sample_commands, mode="interval", interval_range_s=c.command_resample_s, params=cmd)
 
+        cmd_cap = {"max_active": c.max_active_limbs, "curriculum": tuple(c.active_limbs_curriculum)}
         cfg.terminations["time_out"] = TerminationTermCfg(func=mdp_terminations.time_out, time_out=True)
 
         cfg.metrics.update({
             "reach": MetricsTermCfg(func=reach_reward, params={**geo, "sigma": c.reach_sigma}),
             "contact": MetricsTermCfg(func=contact_reward),
             "grasp": MetricsTermCfg(func=grasp_reward),
+            "active_limb_cap": MetricsTermCfg(func=lambda env, **kw: torch.full(
+                (env.num_envs,), float(active_cap(env, **kw)), device=env.device), params=cmd_cap),
         })
 
         cfg.viewer = ViewerConfig(origin_type=ViewerConfig.OriginType.WORLD, lookat=(0.55, 0.0, 0.6),

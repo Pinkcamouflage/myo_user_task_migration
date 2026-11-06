@@ -27,20 +27,24 @@ class DriverTouchTaskConfig(TaskConfig):
         "right_foot": ["gas_pedal", "brake_pedal"],
         "left_foot": ["clutch_pedal"],
     })
-    # Per command, 1..max_active_limbs limbs get a target, the rest "none" (= free).
-    # Curriculum knob: 1 = one limb at a time, 4 = full driving posture.
-    max_active_limbs: int = 1
+    # Per command, 1..cap limbs get a target, the rest "none" (= free). The cap starts at 1 and
+    # rises by one at each env step count in active_limbs_curriculum (policy steps, 10 per PPO
+    # iteration with the default rl.num_steps_per_env), up to max_active_limbs.
+    max_active_limbs: int = 4
+    active_limbs_curriculum: tuple[int, ...] = (6000, 12000, 18000)
     command_resample_s: tuple[float, float] = (3.0, 5.0)
 
     reset_noise: float = 0.3               # rad, uniform around the seated keyframe (body joints)
 
-    reach_sigma: float = 0.10              # m, reach reward exp(-d / sigma)
+    reach_sigma: float = 0.10              # m, reach reward exp(-d / sigma): precise near the target
+    reach_coarse_sigma: float = 0.40       # m, reach_coarse: still a gradient from 30-60 cm away
     reward_weights: dict[str, float] = field(default_factory=lambda: {
         "reach": 1.0,        # mean over active limbs of exp(-d/sigma), d = effector -> grip point
+        "reach_coarse": 0.5, # same with reach_coarse_sigma
         "contact": 1.0,      # mean over active limbs: limb touches its target
         "grasp": 1.0,        # mean over active hands: fraction of palm/thumb/4 fingers on the target
         "wrong_contact": -0.5,  # active limbs touching other control elements (count)
-        "effort": -0.01,     # sum of squared muscle excitations
+        "effort": -0.002,    # sum of squared muscle excitations
     })
     penalize_idle_contacts: bool = False   # also penalise "none" limbs touching controls
 
