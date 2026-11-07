@@ -393,6 +393,8 @@ class DriverTouchTaskComponent(myo.MyoComponent):
             "wrong_contact": RewardTermCfg(func=wrong_contact_penalty, params={"include_idle": c.penalize_idle_contacts},
                                            weight=w.get("wrong_contact", 0.0)),
             "move": RewardTermCfg(func=move_reward, params={**ctl, "sigma": c.move_sigma}, weight=w.get("move", 0.0)),
+            "move_coarse": RewardTermCfg(func=move_reward, params={**ctl, "sigma": c.move_coarse_sigma},
+                                         weight=w.get("move_coarse", 0.0)),
             "effort": RewardTermCfg(func=effort, params={"asset_cfg": body}, weight=w.get("effort", 0.0)),
         })
         unknown = set(w) - set(cfg.rewards)

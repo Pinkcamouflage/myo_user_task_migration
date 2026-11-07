@@ -52,6 +52,7 @@ class DriverTouchTaskConfig(TaskConfig):
         "grasp": 1.0,        # mean over active hands: fraction of palm/thumb/4 fingers on the target
         "wrong_contact": -0.5,  # active limbs touching other control elements (count)
         "move": 2.0,         # mean over "move" limbs: exp(-err/move_sigma) while touching the element
+        "move_coarse": 1.0,  # same with move_coarse_sigma (move alone stalled at ~23 deg steering error)
         "effort": -0.002,    # sum of squared muscle excitations
     })
     penalize_idle_contacts: bool = False   # also penalise "none" limbs touching controls
@@ -66,6 +67,7 @@ class DriverTouchTaskConfig(TaskConfig):
     move_curriculum: tuple[float, float, float] = (24000, 6000, 0.2)    # (start, ramp, min_frac)
     value_resample_s: tuple[float, float] = (1.5, 3.0)   # new target value, same element
     move_sigma: float = 0.1                # tracking reward exp(-err / sigma), err in travel fractions
+    move_coarse_sigma: float = 0.5         # move_coarse: gradient while still far off (err 0.2-1)
     steer_max: float = 1.57                # rad at value 1 (hand-over-hand comes later)
     shifter_gate: float = 0.25             # rad, normalises the shifter tracking error
     # Gear -> (shifter_select, shifter_gear) in rad; +select = towards passenger, +gear = forward.
