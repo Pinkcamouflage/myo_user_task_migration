@@ -65,7 +65,7 @@ class DriverTouchTaskConfig(TaskConfig):
     move_prob: float = 0.0                 # per active limb: probability of mode "move" (0 = stage 1)
     # Targets are steps of at most frac (travel fraction) from the current position; frac starts
     # at min_frac and grows by step each time tracking beats a quarter of standing still.
-    move_curriculum: tuple[float, float] = (0.1, 0.05)    # (min_frac, step)
+    move_curriculum: tuple[float, float] = (0.3, 0.05)    # (min_frac, step); min_frac: steps of 0.1 drowned in ~0.05 grip drift
     value_resample_s: tuple[float, float] = (1.5, 3.0)   # new target value, same element
     move_sigma: float = 0.1                # tracking reward exp(-err / sigma), err in travel fractions
     move_coarse_sigma: float = 0.5         # move_coarse: gradient while still far off (err 0.2-1)
