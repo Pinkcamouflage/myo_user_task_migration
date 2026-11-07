@@ -12,4 +12,15 @@
     <mesh name="car_interior_ref" file="../car/meshes/interior_ref.obj" inertia="shell"/>
     <mesh name="car_driver_seat" file="../car/meshes/driver_seat.obj" inertia="shell"/>
   </asset>
+  <contact>  <!-- shifter gates; the plate is welded to the car = the shifter's parent -->
+    <pair geom1="shifter_pin" geom2="shifter_gate0" condim="1" solref="0.008 1"/>
+    <pair geom1="shifter_pin" geom2="shifter_gate1" condim="1" solref="0.008 1"/>
+    <pair geom1="shifter_pin" geom2="shifter_gate2" condim="1" solref="0.008 1"/>
+    <pair geom1="shifter_pin" geom2="shifter_gate3" condim="1" solref="0.008 1"/>
+    <pair geom1="shifter_pin" geom2="shifter_gate4" condim="1" solref="0.008 1"/>
+    <pair geom1="shifter_pin" geom2="shifter_gate5" condim="1" solref="0.008 1"/>
+    <pair geom1="shifter_pin" geom2="shifter_gate6" condim="1" solref="0.008 1"/>
+    <pair geom1="shifter_pin" geom2="shifter_gate7" condim="1" solref="0.008 1"/>
+    <pair geom1="shifter_pin" geom2="shifter_gate8" condim="1" solref="0.008 1"/>
+  </contact>
 </mujocoinclude>

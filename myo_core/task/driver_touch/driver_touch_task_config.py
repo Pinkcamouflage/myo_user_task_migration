@@ -69,10 +69,10 @@ class DriverTouchTaskConfig(TaskConfig):
     steer_max: float = 1.57                # rad at value 1 (hand-over-hand comes later)
     shifter_gate: float = 0.25             # rad, normalises the shifter tracking error
     # Gear -> (shifter_select, shifter_gear) in rad; +select = towards passenger, +gear = forward.
-    # ponytail: no gate/detent constraints yet, the knob can move diagonally between gears.
+    # Must match the gates in simhive/car/extract_cockpit.py (SHIFT_GATES, SHIFT_GEAR_RANGE).
     gears: dict[str, list[float]] = field(default_factory=lambda: {
         "N": (0.0, 0.0), "1": (-0.2, 0.25), "2": (-0.2, -0.25), "3": (0.0, 0.25), "4": (0.0, -0.25),
-        "5": (0.2, 0.25), "6": (0.2, -0.25), "R": (0.33, -0.25),
+        "5": (0.2, 0.25), "6": (0.2, -0.25), "R": (0.4, -0.25),
     })
 
     use_film: bool = True                  # False: condition is concatenated to the observation

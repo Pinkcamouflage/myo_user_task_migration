@@ -56,10 +56,22 @@
   </body>
   <body name="shifter" pos="0.3310 -0.0052 0.5017">
     <inertial pos="0 0 0.08" mass="0.3" diaginertia="0.001 0.001 0.0002"/>
-    <joint name="shifter_select" type="hinge" axis="1 0 0" range="-0.35 0.35" stiffness="2" damping="0.1" armature="0.001"/>
-    <joint name="shifter_gear" type="hinge" axis="0 1 0" range="-0.35 0.35" stiffness="2" damping="0.1" armature="0.001"/>
+    <joint name="shifter_select" type="hinge" axis="1 0 0" range="-0.2 0.4" stiffness="2.0 0 30.0" solreflimit="0.008 1" damping="0.1" armature="0.03"/>
+    <joint name="shifter_gear" type="hinge" axis="0 1 0" range="-0.25 0.25" stiffness="39.0 0 -806.0" solreflimit="0.008 1" damping="0.1" armature="0.03"/>
     <geom name="shifter" type="mesh" mesh="car_shifter" contype="0" conaffinity="1" condim="3" rgba="0.1 0.1 0.1 1"/>
+    <geom name="shifter_pin" type="capsule" fromto="0 0 -0.1080 0 0 -0.0920" size="0.003" contype="0" conaffinity="0" group="4" rgba="1 0.3 0.3 1"/>
     <site name="grip_shifter" pos="-0.0203 -0.0044 0.1180" size="0.01" group="4" rgba="0 1 0 1"/>
+  </body>
+  <body name="shifter_gate" pos="0.3310 -0.0052 0.5017">
+    <geom name="shifter_gate0" type="box" pos="-0.0211 -0.0286 -0.1000" size="0.0131 0.0009 0.0100" contype="0" conaffinity="0" group="4" rgba="0.3 0.3 1 0.5"/>
+    <geom name="shifter_gate1" type="box" pos="-0.0211 -0.0100 -0.1000" size="0.0131 0.0020 0.0100" contype="0" conaffinity="0" group="4" rgba="0.3 0.3 1 0.5"/>
+    <geom name="shifter_gate2" type="box" pos="-0.0211 0.0100 -0.1000" size="0.0131 0.0020 0.0100" contype="0" conaffinity="0" group="4" rgba="0.3 0.3 1 0.5"/>
+    <geom name="shifter_gate3" type="box" pos="-0.0211 0.0378 -0.1000" size="0.0131 0.0101 0.0100" contype="0" conaffinity="0" group="4" rgba="0.3 0.3 1 0.5"/>
+    <geom name="shifter_gate4" type="box" pos="0.0211 -0.0286 -0.1000" size="0.0131 0.0009 0.0100" contype="0" conaffinity="0" group="4" rgba="0.3 0.3 1 0.5"/>
+    <geom name="shifter_gate5" type="box" pos="0.0211 -0.0100 -0.1000" size="0.0131 0.0020 0.0100" contype="0" conaffinity="0" group="4" rgba="0.3 0.3 1 0.5"/>
+    <geom name="shifter_gate6" type="box" pos="0.0211 0.0100 -0.1000" size="0.0131 0.0020 0.0100" contype="0" conaffinity="0" group="4" rgba="0.3 0.3 1 0.5"/>
+    <geom name="shifter_gate7" type="box" pos="0.0211 0.0295 -0.1000" size="0.0131 0.0018 0.0100" contype="0" conaffinity="0" group="4" rgba="0.3 0.3 1 0.5"/>
+    <geom name="shifter_gate8" type="box" pos="0.0211 0.0472 -0.1000" size="0.0131 0.0007 0.0100" contype="0" conaffinity="0" group="4" rgba="0.3 0.3 1 0.5"/>
   </body>
   <body name="handbrake" pos="-0.0288 0.0623 0.5548" gravcomp="1">
     <inertial pos="0.12 0 0.03" mass="0.4" diaginertia="0.002 0.002 0.0003"/>
