@@ -339,6 +339,9 @@ class DriverTouchTaskComponent(myo.MyoComponent):
     def modify_env_cfg(self, cfg: ManagerBasedRlEnvCfg, play: bool) -> None:
         c = self.cfg
         cfg.sim.mujoco.timestep = c.sim_timestep
+        # mjlab's heuristic allows 64 contact candidates per env; two hands gripping the rim need
+        # ~67 and the overflow silently drops contacts (seen in the first steering teacher).
+        cfg.sim.nconmax = 96
         cfg.decimation = c.decimation
         cfg.episode_length_s = c.episode_length_s
 
