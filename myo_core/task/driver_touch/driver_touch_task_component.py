@@ -318,6 +318,22 @@ def move_reward(env, sigma, **ctl) -> torch.Tensor:
     return _mean_active(track, _move_mask(env))
 
 
+def move_progress(env, **ctl) -> torch.Tensor:
+    """Potential shaping on -err: error reduction per second while touching (sums to the total
+    reduction, so the optimum is unchanged; gives the turning direction every step). 0 on the
+    step a target changes or an episode starts."""
+    st = _state(env)
+    err = _control_error(env, **ctl)
+    prev, prev_v = st.get("prev_err"), st.get("prev_value")
+    st["prev_err"], st["prev_value"] = err.clone(), st["value"].clone()
+    if prev is None:
+        return torch.zeros(env.num_envs, device=env.device)
+    touch, _ = _limb_scores(env)
+    same = (st["value"] == prev_v) & (env.episode_length_buf > 1)[:, None]
+    r = ((prev - err) / env.step_dt).clamp(-5.0, 5.0) * same * _of_target(touch, st["cmd"])
+    return _mean_active(r, _move_mask(env))
+
+
 def move_error(env, **ctl) -> torch.Tensor:
     return _mean_active(_control_error(env, **ctl), _move_mask(env))
 
@@ -442,6 +458,7 @@ class DriverTouchTaskComponent(myo.MyoComponent):
             "move": RewardTermCfg(func=move_reward, params={**ctl, "sigma": c.move_sigma}, weight=w.get("move", 0.0)),
             "move_coarse": RewardTermCfg(func=move_reward, params={**ctl, "sigma": c.move_coarse_sigma},
                                          weight=w.get("move_coarse", 0.0)),
+            "move_progress": RewardTermCfg(func=move_progress, params=ctl, weight=w.get("move_progress", 0.0)),
             "effort": RewardTermCfg(func=effort, params={"asset_cfg": body}, weight=w.get("effort", 0.0)),
         })
         unknown = set(w) - set(cfg.rewards)

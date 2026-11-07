@@ -18,7 +18,7 @@ from mjlab.tasks.registry import load_env_cfg, load_rl_cfg
 from myo_core import myo_mjlab_register
 from myo_core.rl import FiLMModel
 from myo_core.task.driver_touch.driver_touch_task_component import (
-    ELEMENTS, LIMBS, MOVE, SLOT, _control_error, _state, resample_value, sample_values)
+    ELEMENTS, LIMBS, MOVE, SLOT, _control_error, _state, move_progress, resample_value, sample_values)
 
 root = Path(__file__).resolve().parents[3]
 with initialize_config_dir(version_base=None, config_dir=str(root / "myo_config"), job_name="check"):
@@ -74,6 +74,15 @@ for _ in range(300):                      # tracking perfectly: wheel at every n
 assert st["frac"] > 0.1, st["frac"]
 print("steering step range after perfect tracking:", st["frac"])
 st.pop("frac"), st.pop("err_ema")
+assert float(move_progress(env, **ctl).abs().max()) == 0.0         # first call: no previous error
+q[:, sw] = 0.0
+robot.write_joint_state_to_sim(q, torch.zeros_like(q))
+tgt = st["value"][:, 0] * ctl["full"][0]
+q[:, sw] = 0.5 * tgt                                                 # halfway towards the target
+robot.write_joint_state_to_sim(q, torch.zeros_like(q))
+st["prev_err"] = _control_error(env, **ctl) + 0.5 * tgt.abs()[:, None] / ctl["full"][0] * (st["cmd"] > 0)
+p = move_progress(env, **ctl)            # positive where the hand touches the wheel, never negative
+assert (p >= 0).all(), p
 env.reset()
 
 for _ in range(30):

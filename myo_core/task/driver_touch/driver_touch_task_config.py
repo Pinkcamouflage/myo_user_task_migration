@@ -53,6 +53,7 @@ class DriverTouchTaskConfig(TaskConfig):
         "wrong_contact": -0.5,  # active limbs touching other control elements (count)
         "move": 2.0,         # mean over "move" limbs: exp(-err/move_sigma) while touching the element
         "move_coarse": 1.0,  # same with move_coarse_sigma (move alone stalled at ~23 deg steering error)
+        "move_progress": 20.0,  # error reduction per s (x dt: telescopes to 20 x total reduction)
         "effort": -0.002,    # sum of squared muscle excitations
     })
     penalize_idle_contacts: bool = False   # also penalise "none" limbs touching controls
