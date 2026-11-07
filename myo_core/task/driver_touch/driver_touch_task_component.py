@@ -1,7 +1,8 @@
 """Stage 1 of the driving curriculum: conditioned touching/grasping of the car's controls.
 
 Condition (obs group "condition"): one slot per limb (LIMBS), each
-  [one-hot ELEMENTS | one-hot MODES | value]. Stage 1 always uses mode "touch", value 0.
+  [one-hot ELEMENTS | one-hot MODES | value]. Stage 1: mode "touch", value 0. Stage 2
+  (move_prob > 0): mode "move" asks to bring the element to `value` (see the config).
 The car is fixed; control positions are constant in the world, so the condition alone
 tells the policy where to go. Per-episode task state lives in env.metadata["driver_cmd"].
 """
@@ -28,7 +29,7 @@ import myo_core.common as myo
 from myo_core.rl import FiLMModelCfg
 from ..school_finger.school_finger_task_component import joint_couplings
 from ..task_registry import myo_register_task
-from .driver_touch_task_config import ELEMENTS, LIMBS, MODES, DriverTouchTaskConfig
+from .driver_touch_task_config import ELEMENTS, LIMBS, MODES, TEACHERS, DriverTouchTaskConfig
 
 ENTITY = "driver"
 CAR_JOINTS = ("steering", "clutch_pedal", "brake_pedal", "gas_pedal", "shifter_select", "shifter_gear", "handbrake")
@@ -58,13 +59,18 @@ LIMB_EFFECTOR = {
 PRIMARY = tuple(b for limb in LIMBS for b in LIMB_BODIES[limb])
 TARGET_ELEMENTS = ELEMENTS[1:]
 SLOT = len(ELEMENTS) + len(MODES) + 1
+MOVE = MODES.index("move")
+# joint that "value" drives, per TARGET_ELEMENT (shifter: select; its gear joint is appended last)
+ELEMENT_JOINT = {"steering_wheel": "steering", "shifter": "shifter_select", "handbrake": "handbrake",
+                 "clutch_pedal": "clutch_pedal", "brake_pedal": "brake_pedal", "gas_pedal": "gas_pedal"}
 
 
 # ----------------------------------------------------------------------------- task state
 def _state(env: ManagerBasedRlEnv) -> dict:
     st = env.metadata.get("driver_cmd")
     if st is None:
-        st = {"cmd": torch.zeros(env.num_envs, len(LIMBS), dtype=torch.long, device=env.device)}
+        z = torch.zeros(env.num_envs, len(LIMBS), dtype=torch.long, device=env.device)
+        st = {"cmd": z, "mode": z.clone(), "value": torch.zeros_like(z, dtype=torch.float)}
         env.metadata["driver_cmd"] = st
     return st
 
@@ -74,9 +80,31 @@ def active_cap(env: ManagerBasedRlEnv, max_active: int, curriculum: tuple[int, .
     return min(max_active, 1 + sum(env.common_step_counter >= s for s in curriculum))
 
 
+def move_frac(env: ManagerBasedRlEnv, start: float, ramp: float, min_frac: float) -> float:
+    return min(1.0, max(min_frac, min_frac + (1 - min_frac) * (env.common_step_counter - start) / ramp))
+
+
+def sample_values(env: ManagerBasedRlEnv, env_ids: torch.Tensor | None, move_curriculum: tuple,
+                  n_gears: int) -> None:
+    """New target value for every "move" limb (element unchanged), range set by move_frac."""
+    st = _state(env)
+    if env_ids is None:
+        env_ids = torch.arange(env.num_envs, device=env.device)
+    frac = move_frac(env, *move_curriculum)
+    cmd = st["cmd"][env_ids]
+    u = torch.rand(cmd.shape, device=env.device)
+    v = torch.where(cmd == ELEMENTS.index("steering_wheel"), 2 * u - 1, u) * frac
+    top = max(1, round(frac * (n_gears - 1)))            # gears unlock in table order
+    gear = torch.randint(0, top + 1, cmd.shape, device=env.device) / (n_gears - 1)
+    v = torch.where(cmd == ELEMENTS.index("shifter"), gear, v)
+    st["value"][env_ids] = v * (st["mode"][env_ids] == MOVE)
+
+
 def sample_commands(env: ManagerBasedRlEnv, env_ids: torch.Tensor | None, allowed: list[list[bool]],
-                    max_active: int, curriculum: tuple[int, ...] = ()) -> None:
-    """For each env: pick 1..cap limbs, give each a random allowed element, others "none"."""
+                    max_active: int, curriculum: tuple[int, ...] = (), move_prob: float = 0.0,
+                    move_curriculum: tuple = (0, 1, 1), n_gears: int = 2) -> None:
+    """For each env: pick 1..cap limbs, give each a random allowed element (mode "move" with
+    probability move_prob, plus a target value), others "none"."""
     st = _state(env)
     max_active = active_cap(env, max_active, curriculum)
     if env_ids is None:
@@ -90,12 +118,13 @@ def sample_commands(env: ManagerBasedRlEnv, env_ids: torch.Tensor | None, allowe
     active = (rank < k[:, None]) & can
     elem = 1 + (torch.rand(n, L, len(ELEMENTS) - 1, device=env.device) * allow[:, 1:]).argmax(-1)  # never "none"
     st["cmd"][env_ids] = torch.where(active, elem, torch.zeros_like(elem))
+    st["mode"][env_ids] = (active & (torch.rand(n, L, device=env.device) < move_prob)).long() * MOVE
+    sample_values(env, env_ids, move_curriculum, n_gears)
 
 
 def reset_seated(env: ManagerBasedRlEnv, env_ids: torch.Tensor | None, asset_cfg: SceneEntityCfg,
                  dependent_cfg: SceneEntityCfg, car_cfg: SceneEntityCfg, key_ind: list[float],
-                 couplings: list[tuple], noise: float, allowed: list[list[bool]], max_active: int,
-                 curriculum: tuple[int, ...] = ()) -> None:
+                 couplings: list[tuple], noise: float, **cmd) -> None:
     """Seated keyframe + uniform noise on body joints (couplings kept consistent), controls in
     their rest position, zero velocity; then draw new commands."""
     asset: Entity = env.scene[asset_cfg.name]
@@ -111,7 +140,7 @@ def reset_seated(env: ManagerBasedRlEnv, env_ids: torch.Tensor | None, asset_cfg
     ids = list(asset_cfg.joint_ids) + list(dependent_cfg.joint_ids) + list(car_cfg.joint_ids)
     asset.write_joint_state_to_sim(q, torch.zeros_like(q), env_ids=env_ids,
                                    joint_ids=torch.tensor(ids, device=env.device))
-    sample_commands(env, env_ids, allowed, max_active, curriculum)
+    sample_commands(env, env_ids, **cmd)
 
 
 # ----------------------------------------------------------------------------- geometry
@@ -142,6 +171,21 @@ def _target_points(env, eff: torch.Tensor, site_cfg: SceneEntityCfg, rim_axis, r
 def _distance(env, asset_cfg, site_cfg, rim_axis, rim_radius) -> torch.Tensor:
     eff = _effectors(env, asset_cfg)
     return (_target_points(env, eff, site_cfg, rim_axis, rim_radius) - eff).norm(dim=-1)   # [B, L]
+
+
+def _control_error(env, car_cfg: SceneEntityCfg, full: list[float], gears: list[list[float]],
+                   gate: float) -> torch.Tensor:
+    """[B, L] distance of the commanded element from its target value, in travel fractions
+    (shifter: rad / gate to the gear's (select, gear) position); 0 for idle limbs."""
+    st = _state(env)
+    q = env.scene[car_cfg.name].data.joint_pos[:, car_cfg.joint_ids]   # ELEMENT_JOINT order + shifter_gear
+    full_t = torch.tensor(full, device=env.device)
+    err = (q[:, None, :-1] - st["value"][..., None] * full_t).abs() / full_t.abs()   # [B, L, E-1]
+    g = torch.tensor(gears, device=env.device)
+    i = TARGET_ELEMENTS.index("shifter")
+    tgt = g[(st["value"] * (len(g) - 1)).round().long().clamp(0, len(g) - 1)]          # [B, L, 2]
+    err[..., i] = (q[:, None, [i, -1]] - tgt).norm(dim=-1) / gate
+    return _of_target(err, st["cmd"])
 
 
 def _segment_contacts(env) -> torch.Tensor:
@@ -186,9 +230,8 @@ def _mean_active(v: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
 def condition_obs(env: ManagerBasedRlEnv) -> torch.Tensor:
     cmd = _state(env)["cmd"]
     onehot = torch.nn.functional.one_hot(cmd, len(ELEMENTS)).float()
-    mode = torch.zeros(*cmd.shape, len(MODES), device=env.device)
-    mode[..., MODES.index("touch")] = 1.0
-    return torch.cat([onehot, mode, torch.zeros(*cmd.shape, 1, device=env.device)], -1).flatten(1)
+    mode = torch.nn.functional.one_hot(_state(env)["mode"], len(MODES)).float()
+    return torch.cat([onehot, mode, _state(env)["value"][..., None]], -1).flatten(1)
 
 
 def touch_obs(env: ManagerBasedRlEnv) -> torch.Tensor:
@@ -224,6 +267,22 @@ def grasp_reward(env) -> torch.Tensor:
     _, grasp = _limb_scores(env)
     hands = torch.tensor([l.endswith("hand") for l in LIMBS], device=env.device)
     return _mean_active(_of_target(grasp, cmd), ((cmd > 0) & hands).float())
+
+
+def _move_mask(env) -> torch.Tensor:
+    st = _state(env)
+    return ((st["cmd"] > 0) & (st["mode"] == MOVE)).float()
+
+
+def move_reward(env, sigma, **ctl) -> torch.Tensor:
+    """Tracking only counts while the limb touches the element (no credit for springs/luck)."""
+    touch, _ = _limb_scores(env)
+    track = torch.exp(-_control_error(env, **ctl) / sigma) * _of_target(touch, _state(env)["cmd"])
+    return _mean_active(track, _move_mask(env))
+
+
+def move_error(env, **ctl) -> torch.Tensor:
+    return _mean_active(_control_error(env, **ctl), _move_mask(env))
 
 
 def wrong_contact_penalty(env, include_idle: bool) -> torch.Tensor:
@@ -262,6 +321,12 @@ class DriverTouchTaskComponent(myo.MyoComponent):
         mujoco.mj_forward(model, data)
         self.rim_axis = data.site("steering_rim").xmat.reshape(3, 3)[:, 2].tolist()
         self.rim_radius = float(model.site("steering_rim").size[0])
+        if cfg.teacher:
+            cfg.limb_targets = TEACHERS[cfg.teacher]
+        rng = {e: model.joint(j).range for e, j in ELEMENT_JOINT.items()}
+        self.full = [cfg.steer_max if e == "steering_wheel" else 1.0 if e == "shifter"
+                     else float(max(rng[e], key=abs)) for e in TARGET_ELEMENTS]   # position at value 1
+        self.gears = [list(map(float, g)) for g in cfg.gears.values()]
         for limb, elems in cfg.limb_targets.items():
             bad = set(elems) - set(TARGET_ELEMENTS)
             if limb not in LIMBS or bad:
@@ -294,6 +359,8 @@ class DriverTouchTaskComponent(myo.MyoComponent):
         body = SceneEntityCfg(ENTITY, joint_names=self.body_joints, preserve_order=True)
         dependent = SceneEntityCfg(ENTITY, joint_names=[cp[0] for cp in self.couplings], preserve_order=True)
         car = SceneEntityCfg(ENTITY, joint_names=list(CAR_JOINTS), preserve_order=True)
+        car_ctl = SceneEntityCfg(ENTITY, joint_names=[*ELEMENT_JOINT.values(), "shifter_gear"], preserve_order=True)
+        ctl = {"car_cfg": car_ctl, "full": self.full, "gears": self.gears, "gate": c.shifter_gate}
         eff = SceneEntityCfg(ENTITY, body_names=[b for l in LIMBS for b in LIMB_EFFECTOR[l]], preserve_order=True)
         sites = SceneEntityCfg(ENTITY, site_names=["steering_rim", *(f"grip_{e}" for e in TARGET_ELEMENTS[1:])],
                                preserve_order=True)
@@ -325,6 +392,7 @@ class DriverTouchTaskComponent(myo.MyoComponent):
             "grasp": RewardTermCfg(func=grasp_reward, weight=w.get("grasp", 0.0)),
             "wrong_contact": RewardTermCfg(func=wrong_contact_penalty, params={"include_idle": c.penalize_idle_contacts},
                                            weight=w.get("wrong_contact", 0.0)),
+            "move": RewardTermCfg(func=move_reward, params={**ctl, "sigma": c.move_sigma}, weight=w.get("move", 0.0)),
             "effort": RewardTermCfg(func=effort, params={"asset_cfg": body}, weight=w.get("effort", 0.0)),
         })
         unknown = set(w) - set(cfg.rewards)
@@ -332,13 +400,18 @@ class DriverTouchTaskComponent(myo.MyoComponent):
             raise ValueError(f"reward_weights: unknown terms {unknown}")
 
         cmd = {"allowed": self.allowed, "max_active": c.max_active_limbs,
-               "curriculum": tuple(c.active_limbs_curriculum)}
+               "curriculum": tuple(c.active_limbs_curriculum), "move_prob": c.move_prob,
+               "move_curriculum": tuple(c.move_curriculum), "n_gears": len(self.gears)}
         cfg.events["reset_seated"] = EventTermCfg(
             func=reset_seated, mode="reset",
             params={"asset_cfg": body, "dependent_cfg": dependent, "car_cfg": car, "key_ind": self.key_ind,
                     "couplings": self.couplings, "noise": c.reset_noise, **cmd})
         cfg.events["resample_command"] = EventTermCfg(
             func=sample_commands, mode="interval", interval_range_s=c.command_resample_s, params=cmd)
+        if c.move_prob > 0:
+            cfg.events["resample_value"] = EventTermCfg(
+                func=sample_values, mode="interval", interval_range_s=c.value_resample_s,
+                params={"move_curriculum": tuple(c.move_curriculum), "n_gears": len(self.gears)})
 
         cmd_cap = {"max_active": c.max_active_limbs, "curriculum": tuple(c.active_limbs_curriculum)}
         cfg.terminations["time_out"] = TerminationTermCfg(func=mdp_terminations.time_out, time_out=True)
@@ -350,6 +423,10 @@ class DriverTouchTaskComponent(myo.MyoComponent):
             "reach": MetricsTermCfg(func=reach_reward, params={**geo, "sigma": c.reach_sigma}),
             "contact": MetricsTermCfg(func=contact_reward),
             "grasp": MetricsTermCfg(func=grasp_reward),
+            "move": MetricsTermCfg(func=move_reward, params={**ctl, "sigma": c.move_sigma}),
+            "move_error": MetricsTermCfg(func=move_error, params=ctl),
+            "move_frac": MetricsTermCfg(func=lambda env, mc: torch.full(
+                (env.num_envs,), move_frac(env, *mc), device=env.device), params={"mc": tuple(c.move_curriculum)}),
             "active_limb_cap": MetricsTermCfg(func=lambda env, **kw: torch.full(
                 (env.num_envs,), float(active_cap(env, **kw)), device=env.device), params=cmd_cap),
         })

@@ -17,7 +17,8 @@ from mjlab.tasks.registry import load_env_cfg, load_rl_cfg
 
 from myo_core import myo_mjlab_register
 from myo_core.rl import FiLMModel
-from myo_core.task.driver_touch.driver_touch_task_component import LIMBS, SLOT, _state
+from myo_core.task.driver_touch.driver_touch_task_component import (
+    ELEMENTS, LIMBS, MOVE, SLOT, _control_error, _state)
 
 root = Path(__file__).resolve().parents[3]
 with initialize_config_dir(version_base=None, config_dir=str(root / "myo_config"), job_name="check"):
@@ -35,6 +36,25 @@ assert obs["condition"].shape[-1] == len(LIMBS) * SLOT
 cmd = _state(env)["cmd"]
 print("commands (env 0..3):", cmd[:4].tolist(), "| active limbs per env:", (cmd > 0).sum(-1)[:8].tolist())
 assert ((cmd > 0).sum(-1) >= 1).all()
+
+# move-mode error is 0 exactly at the target: gas at value 0.5, shifter in gear index 3
+ctl = env.reward_manager.get_term_cfg("move").params
+ctl = {k: ctl[k] for k in ("car_cfg", "full", "gears", "gate")}
+st, robot = _state(env), env.scene["driver"]
+st["cmd"][:] = 0
+st["cmd"][:, 0], st["cmd"][:, 2] = ELEMENTS.index("shifter"), ELEMENTS.index("gas_pedal")
+st["mode"][:], st["value"][:, 0], st["value"][:, 2] = MOVE, 3 / (len(ctl["gears"]) - 1), 0.5
+jid = {n: robot.joint_names.index(n) for n in ("gas_pedal", "shifter_select", "shifter_gear")}
+q = robot.data.joint_pos.clone()
+q[:, jid["gas_pedal"]] = 0.5 * ctl["full"][-1]
+q[:, jid["shifter_select"]], q[:, jid["shifter_gear"]] = ctl["gears"][3]
+robot.write_joint_state_to_sim(q, torch.zeros_like(q))
+err = _control_error(env, **ctl)
+assert err[:, [0, 2]].abs().max() < 1e-5 and (err[:, [1, 3]] == 0).all(), err[0]
+q[:, jid["gas_pedal"]] = 0
+robot.write_joint_state_to_sim(q, torch.zeros_like(q))
+assert torch.allclose(_control_error(env, **ctl)[:, 2], torch.tensor(0.5, device=env.device)), "gas error"
+env.reset()
 
 for _ in range(30):
     obs, rew, term, trunc, extras = env.step(2 * torch.rand(env.num_envs, env.action_manager.total_action_dim,

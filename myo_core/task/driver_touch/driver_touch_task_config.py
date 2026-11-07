@@ -5,7 +5,14 @@ from ..task_config import TaskConfig
 # Fixed slot layout of the condition vector; changing it changes the policy input.
 LIMBS = ("right_hand", "left_hand", "right_foot", "left_foot")
 ELEMENTS = ("none", "steering_wheel", "shifter", "handbrake", "clutch_pedal", "brake_pedal", "gas_pedal")
-MODES = ("touch", "move")   # stage 1 only uses "touch"; "move" + value are reserved for stage 2
+MODES = ("touch", "move")   # touch: hold the element; move: bring it to the slot's value
+
+# Stage 2 teachers: limb_targets presets selected by `teacher` (others "none").
+TEACHERS = {
+    "steering": {"right_hand": ["steering_wheel"], "left_hand": ["steering_wheel"]},
+    "levers": {"right_hand": ["shifter", "handbrake"]},
+    "feet": {"right_foot": ["gas_pedal", "brake_pedal"], "left_foot": ["clutch_pedal"]},
+}
 
 
 @dataclass
@@ -44,9 +51,29 @@ class DriverTouchTaskConfig(TaskConfig):
         "contact": 1.0,      # mean over active limbs: limb touches its target
         "grasp": 1.0,        # mean over active hands: fraction of palm/thumb/4 fingers on the target
         "wrong_contact": -0.5,  # active limbs touching other control elements (count)
+        "move": 2.0,         # mean over "move" limbs: exp(-err/move_sigma) while touching the element
         "effort": -0.002,    # sum of squared muscle excitations
     })
     penalize_idle_contacts: bool = False   # also penalise "none" limbs touching controls
+
+    # ---- stage 2: moving the controls. Value semantics per element (condition slot "value"):
+    #   steering_wheel: angle / steer_max in [-1, 1]; pedals, handbrake: travel fraction [0, 1];
+    #   shifter: index into `gears` / (len(gears) - 1).
+    teacher: str = ""                      # key of TEACHERS; overrides limb_targets
+    move_prob: float = 0.0                 # per active limb: probability of mode "move" (0 = stage 1)
+    # Target range grows linearly from min_frac to 1 over ramp policy steps after start.
+    # start = end of stage 1 (2400 it x 10 steps): the step counter is restored on resume.
+    move_curriculum: tuple[float, float, float] = (24000, 6000, 0.2)    # (start, ramp, min_frac)
+    value_resample_s: tuple[float, float] = (1.5, 3.0)   # new target value, same element
+    move_sigma: float = 0.1                # tracking reward exp(-err / sigma), err in travel fractions
+    steer_max: float = 1.57                # rad at value 1 (hand-over-hand comes later)
+    shifter_gate: float = 0.25             # rad, normalises the shifter tracking error
+    # Gear -> (shifter_select, shifter_gear) in rad; +select = towards passenger, +gear = forward.
+    # ponytail: no gate/detent constraints yet, the knob can move diagonally between gears.
+    gears: dict[str, list[float]] = field(default_factory=lambda: {
+        "N": (0.0, 0.0), "1": (-0.2, 0.25), "2": (-0.2, -0.25), "3": (0.0, 0.25), "4": (0.0, -0.25),
+        "5": (0.2, 0.25), "6": (0.2, -0.25), "R": (0.33, -0.25),
+    })
 
     use_film: bool = True                  # False: condition is concatenated to the observation
     actor_hidden_dims: tuple[int, ...] = field(default_factory=lambda: (512, 512, 256))
