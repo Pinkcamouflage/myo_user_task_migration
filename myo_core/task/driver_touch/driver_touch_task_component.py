@@ -450,5 +450,10 @@ class DriverTouchTaskComponent(myo.MyoComponent):
                                          "condition_hidden_dims": tuple(c.condition_hidden_dims)})
         else:
             cfg.actor.hidden_dims, cfg.critic.hidden_dims = tuple(c.actor_hidden_dims), tuple(c.critic_hidden_dims)
+        if c.action_distribution == "beta":
+            cfg.actor.distribution_cfg = {"class_name": "myo_core.rl.beta_distribution:BetaDistribution",
+                                          "init_concentration": c.beta_concentration}
+        elif c.action_distribution != "gaussian":
+            raise ValueError(f"action_distribution: {c.action_distribution!r}")
         cfg.obs_groups = {"actor": ("agent_state", "condition"),
                           "critic": ("agent_state", "task_state", "condition")}

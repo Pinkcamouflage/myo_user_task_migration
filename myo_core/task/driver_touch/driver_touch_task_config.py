@@ -77,6 +77,12 @@ class DriverTouchTaskConfig(TaskConfig):
         "5": (0.2, 0.25), "6": (0.2, -0.25), "R": (0.4, -0.25),
     })
 
+    # "beta": Beta on the muscle excitation (myo_core/rl/beta_distribution.py); "gaussian": rsl_rl
+    # default, whose noise saturates in the excitation sigmoid (std grew to 1.1, 75 % of the
+    # muscles ended up fully on/off). Gaussian checkpoints convert via gaussian_to_beta_checkpoint.
+    action_distribution: str = "beta"
+    beta_concentration: float = 20.0       # initial; excitation noise ~ +-0.05
+
     use_film: bool = True                  # False: condition is concatenated to the observation
     actor_hidden_dims: tuple[int, ...] = field(default_factory=lambda: (512, 512, 256))
     critic_hidden_dims: tuple[int, ...] = field(default_factory=lambda: (512, 512, 256))
