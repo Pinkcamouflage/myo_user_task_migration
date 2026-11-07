@@ -18,7 +18,7 @@ from mjlab.tasks.registry import load_env_cfg, load_rl_cfg
 from myo_core import myo_mjlab_register
 from myo_core.rl import FiLMModel
 from myo_core.task.driver_touch.driver_touch_task_component import (
-    ELEMENTS, LIMBS, MOVE, SLOT, _control_error, _state)
+    ELEMENTS, LIMBS, MOVE, SLOT, _control_error, _state, resample_value, sample_values)
 
 root = Path(__file__).resolve().parents[3]
 with initialize_config_dir(version_base=None, config_dir=str(root / "myo_config"), job_name="check"):
@@ -54,6 +54,24 @@ assert err[:, [0, 2]].abs().max() < 1e-5 and (err[:, [1, 3]] == 0).all(), err[0]
 q[:, jid["gas_pedal"]] = 0
 robot.write_joint_state_to_sim(q, torch.zeros_like(q))
 assert torch.allclose(_control_error(env, **ctl)[:, 2], torch.tensor(0.5, device=env.device)), "gas error"
+
+# steering targets: steps of at most frac from the current angle; frac grows once tracking is good
+sw = robot.joint_names.index("steering")
+st["cmd"][:] = 0
+st["cmd"][:, 0], st["mode"][:] = ELEMENTS.index("steering_wheel"), MOVE
+q[:, sw] = 0.5
+robot.write_joint_state_to_sim(q, torch.zeros_like(q))
+ids, mc = torch.arange(env.num_envs, device=env.device), (0.1, 0.05)
+st.pop("frac", None), st.pop("err_ema", None)
+sample_values(env, ids, mc, len(ctl["gears"]))
+assert ((st["value"][:, 0] * ctl["full"][0] - 0.5).abs() <= 0.1 * ctl["full"][0] + 1e-5).all(), "step from current angle"
+for _ in range(300):                      # tracking perfectly: wheel at every new target
+    q[:, sw] = st["value"][:, 0] * ctl["full"][0]
+    robot.write_joint_state_to_sim(q, torch.zeros_like(q))
+    resample_value(env, ids, mc, len(ctl["gears"]))
+assert st["frac"] > 0.1, st["frac"]
+print("steering step range after perfect tracking:", st["frac"])
+st.pop("frac"), st.pop("err_ema")
 env.reset()
 
 for _ in range(30):

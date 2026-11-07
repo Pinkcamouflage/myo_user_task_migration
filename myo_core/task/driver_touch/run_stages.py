@@ -69,7 +69,7 @@ def latest_checkpoint(run_dir: Path) -> Path:
 def run_stage(st: Stage, init: Path, budget_s: float, it_s: float, summary) -> tuple[Path, float, bool]:
     exp = ROOT / "logs" / "rsl_rl" / f"driver_{st.name}"
     ckpt = torch.load(init, map_location="cpu", weights_only=False)
-    it0, steps = ckpt["iter"], ckpt["infos"]["env_state"]["common_step_counter"]
+    it0 = ckpt["iter"]
     if "distribution.std_param" in ckpt["actor_state_dict"]:
         del ckpt
         (exp / "init").mkdir(parents=True, exist_ok=True)
@@ -80,7 +80,6 @@ def run_stage(st: Stage, init: Path, budget_s: float, it_s: float, summary) -> t
         shutil.copy(init, exp / "init" / f"model_{it0}.pt")
     max_iters = max(SAVE_EVERY, int(budget_s / it_s))
     cmd = [str(ROOT / ".venv/Scripts/myo_train.exe"), "task=driver_touch", *st.overrides,
-           f"task.move_curriculum=[{steps},6000,0.2]",      # target range ramps from this stage's start
            f"rl.max_iterations={max_iters}", f"rl.save_interval={SAVE_EVERY}", "wandb.enabled=false",
            f"wandb.name=driver_{st.name}", "--", "--agent.logger", "tensorboard",
            "--agent.resume", "True", "--agent.load-run", "init"]
@@ -130,9 +129,11 @@ def main() -> None:
     ap.add_argument("--deadline", required=True, help='"YYYY-mm-dd HH:MM"')
     ap.add_argument("--init", required=True)
     ap.add_argument("--first", default=STAGES[0].name)
+    ap.add_argument("--last", default=STAGES[-1].name)
     args = ap.parse_args()
     deadline = datetime.strptime(args.deadline, "%Y-%m-%d %H:%M").timestamp()
-    stages = STAGES[[s.name for s in STAGES].index(args.first):]
+    names = [s.name for s in STAGES]
+    stages = STAGES[names.index(args.first):names.index(args.last) + 1]
     init, it_s = Path(args.init).resolve(), 14.0
     with open(ROOT / "logs" / "stages_summary.txt", "a", encoding="utf-8") as summary:
         summary.write(f"--- start {datetime.now():%Y-%m-%d %H:%M}, deadline {args.deadline}\n")

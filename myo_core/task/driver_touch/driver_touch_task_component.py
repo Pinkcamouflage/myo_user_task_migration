@@ -80,29 +80,64 @@ def active_cap(env: ManagerBasedRlEnv, max_active: int, curriculum: tuple[int, .
     return min(max_active, 1 + sum(env.common_step_counter >= s for s in curriculum))
 
 
-def move_frac(env: ManagerBasedRlEnv, start: float, ramp: float, min_frac: float) -> float:
-    return min(1.0, max(min_frac, min_frac + (1 - min_frac) * (env.common_step_counter - start) / ramp))
+def move_frac(env: ManagerBasedRlEnv, min_frac: float, step: float) -> float:
+    """Max target step (travel fraction); grows by `step` whenever tracking is good (resample_value).
+    ponytail: not checkpointed, a resumed run climbs again from min_frac (fast if it can track)."""
+    return _state(env).setdefault("frac", min_frac)
+
+
+def _ctl(env: ManagerBasedRlEnv) -> dict | None:
+    """Resolved control-error params (car_cfg, full, gears, gate), shared with the move reward."""
+    rm = getattr(env, "reward_manager", None)
+    if rm is None:
+        return None
+    return {k: v for k, v in rm.get_term_cfg("move").params.items() if k != "sigma"}
 
 
 def sample_values(env: ManagerBasedRlEnv, env_ids: torch.Tensor | None, move_curriculum: tuple,
                   n_gears: int) -> None:
-    """New target value for every "move" limb (element unchanged), range set by move_frac."""
+    """New target value for every "move" limb (element unchanged): a step of at most move_frac
+    from where the element is now (after the grasp: wherever the hanging arm left the wheel), so
+    targets stay reachable; the value itself is absolute. Shifter: gears unlock with move_frac."""
     st = _state(env)
     if env_ids is None:
         env_ids = torch.arange(env.num_envs, device=env.device)
     frac = move_frac(env, *move_curriculum)
     cmd = st["cmd"][env_ids]
+    steer = cmd == ELEMENTS.index("steering_wheel")
+    cur = torch.zeros(cmd.shape, device=env.device)
+    ctl = _ctl(env)
+    if ctl is not None:
+        c = ctl["car_cfg"]
+        q = env.scene[c.name].data.joint_pos[env_ids][:, c.joint_ids][:, :-1] / torch.tensor(ctl["full"], device=env.device)
+        cur = q.gather(1, cmd.clamp_min(1) - 1)
     u = torch.rand(cmd.shape, device=env.device)
-    v = torch.where(cmd == ELEMENTS.index("steering_wheel"), 2 * u - 1, u) * frac
+    v = (cur + (2 * u - 1) * frac).clamp(-1.0, 1.0)
+    v = torch.where(steer, v, v.clamp_min(0.0))
     top = max(1, round(frac * (n_gears - 1)))            # gears unlock in table order
     gear = torch.randint(0, top + 1, cmd.shape, device=env.device) / (n_gears - 1)
     v = torch.where(cmd == ELEMENTS.index("shifter"), gear, v)
     st["value"][env_ids] = v * (st["mode"][env_ids] == MOVE)
 
 
+def resample_value(env: ManagerBasedRlEnv, env_ids: torch.Tensor, move_curriculum: tuple, n_gears: int) -> None:
+    """Interval event: score the ending targets, widen the step range once the running error is
+    below a quarter of what standing still gives (mean step = frac / 2), then draw new targets."""
+    st = _state(env)
+    frac = move_frac(env, *move_curriculum)
+    mask = _move_mask(env)[env_ids]
+    if mask.sum() > 0:
+        err = float((_control_error(env, **_ctl(env))[env_ids] * mask).sum() / mask.sum())
+        st["err_ema"] = 0.98 * st.get("err_ema", frac / 2) + 0.02 * err
+        if frac < 1.0 and st["err_ema"] < min(0.1, frac / 4):
+            st["frac"] = min(1.0, frac + move_curriculum[1])
+            st["err_ema"] = st["frac"] / 2
+    sample_values(env, env_ids, move_curriculum, n_gears)
+
+
 def sample_commands(env: ManagerBasedRlEnv, env_ids: torch.Tensor | None, allowed: list[list[bool]],
                     max_active: int, curriculum: tuple[int, ...] = (), move_prob: float = 0.0,
-                    move_curriculum: tuple = (0, 1, 1), n_gears: int = 2) -> None:
+                    move_curriculum: tuple = (1.0, 0.0), n_gears: int = 2) -> None:
     """For each env: pick 1..cap limbs, give each a random allowed element (mode "move" with
     probability move_prob, plus a target value), others "none"."""
     st = _state(env)
@@ -422,7 +457,7 @@ class DriverTouchTaskComponent(myo.MyoComponent):
             func=sample_commands, mode="interval", interval_range_s=c.command_resample_s, params=cmd)
         if c.move_prob > 0:
             cfg.events["resample_value"] = EventTermCfg(
-                func=sample_values, mode="interval", interval_range_s=c.value_resample_s,
+                func=resample_value, mode="interval", interval_range_s=c.value_resample_s,
                 params={"move_curriculum": tuple(c.move_curriculum), "n_gears": len(self.gears)})
 
         cmd_cap = {"max_active": c.max_active_limbs, "curriculum": tuple(c.active_limbs_curriculum)}
