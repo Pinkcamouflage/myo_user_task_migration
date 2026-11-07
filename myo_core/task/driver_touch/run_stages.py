@@ -66,7 +66,7 @@ def latest_checkpoint(run_dir: Path) -> Path:
     return max(run_dir.glob("model_*.pt"), key=lambda p: int(p.stem.split("_")[1]))
 
 
-def run_stage(st: Stage, init: Path, budget_s: float, it_s: float, summary) -> tuple[Path, float]:
+def run_stage(st: Stage, init: Path, budget_s: float, it_s: float, summary) -> tuple[Path, float, bool]:
     exp = ROOT / "logs" / "rsl_rl" / f"driver_{st.name}"
     ckpt = torch.load(init, map_location="cpu", weights_only=False)
     it0, steps = ckpt["iter"], ckpt["infos"]["env_state"]["common_step_counter"]
@@ -85,7 +85,7 @@ def run_stage(st: Stage, init: Path, budget_s: float, it_s: float, summary) -> t
            f"wandb.name=driver_{st.name}", "--", "--agent.logger", "tensorboard",
            "--agent.resume", "True", "--agent.load-run", "init"]
     print(f"[stages] {st.name}: from {init.name}, budget {budget_s / 3600:.1f} h = max {max_iters} it", flush=True)
-    t0, hist, cur, run_dir, stop_at, reason = time.time(), [], {}, None, None, "budget"
+    t0, hist, cur, run_dir, stop_at, reason, killed = time.time(), [], {}, None, None, "budget", False
     with open(ROOT / "logs" / f"stages_{st.name}.log", "w", encoding="utf-8") as log:
         p = subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         for raw in p.stdout:
@@ -108,17 +108,21 @@ def run_stage(st: Stage, init: Path, budget_s: float, it_s: float, summary) -> t
             if stop_at is not None and run_dir is not None and (run_dir / f"model_{stop_at}.pt").exists():
                 time.sleep(10)                                    # let torch.save finish
                 subprocess.run(["taskkill", "/PID", str(p.pid), "/T", "/F"], capture_output=True)
+                killed = True
                 break
         p.wait()
     if run_dir is None:
         raise RuntimeError(f"{st.name}: training did not start, see logs/stages_{st.name}.log")
+    crashed = p.returncode != 0 and not killed
+    if crashed:
+        reason = f"CRASHED (exit {p.returncode}) at {cur.get('it')}"
     last = latest_checkpoint(run_dir)
     keys = ("contact", "grasp", "move", "move_error", "move_frac")
     res = ", ".join(f"{k} {_mean(hist, k):.3f}" for k in keys)
     summary.write(f"{datetime.now():%Y-%m-%d %H:%M} {st.name}: {reason}, {len(hist)} it in "
                   f"{(time.time() - t0) / 3600:.1f} h, last {last.relative_to(ROOT)} | {res}\n")
     summary.flush()
-    return last, it_s
+    return last, it_s, crashed
 
 
 def main() -> None:
@@ -133,9 +137,12 @@ def main() -> None:
     with open(ROOT / "logs" / "stages_summary.txt", "a", encoding="utf-8") as summary:
         summary.write(f"--- start {datetime.now():%Y-%m-%d %H:%M}, deadline {args.deadline}\n")
         for i, st in enumerate(stages):
-            left = deadline - MARGIN_S - time.time()
-            share = left * st.weight / sum(s.weight for s in stages[i:])
-            init, it_s = run_stage(st, init, share, it_s, summary)
+            for attempt in range(4):          # a crash resumes the stage from its last checkpoint
+                left = deadline - MARGIN_S - time.time()
+                share = left * st.weight / sum(s.weight for s in stages[i:])
+                init, it_s, crashed = run_stage(st, init, share, it_s, summary)
+                if not crashed:
+                    break
         summary.write(f"ALLDONE {datetime.now():%Y-%m-%d %H:%M}\n")
 
 

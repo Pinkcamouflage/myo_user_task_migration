@@ -295,6 +295,13 @@ def wrong_contact_penalty(env, include_idle: bool) -> torch.Tensor:
     return (wrong.sum(-1) * limbs).sum(-1)
 
 
+def nonfinite_obs(env, asset_cfg: SceneEntityCfg) -> torch.Tensor:
+    """Envs whose policy inputs are not finite. nan_detection only checks qpos/qvel/qacc/sensors;
+    a NaN in act or the contact forces still reached the observation and aborted training."""
+    terms = (myo.joint_qpos(env, asset_cfg), myo.joint_qvel(env, asset_cfg), myo.act(env, asset_cfg), touch_obs(env))
+    return ~torch.stack([torch.isfinite(t).all(-1) for t in terms], -1).all(-1)
+
+
 def effort(env, asset_cfg: SceneEntityCfg) -> torch.Tensor:
     return env.scene[asset_cfg.name].data.tendon_effort_target.square().sum(-1)
 
@@ -423,6 +430,7 @@ class DriverTouchTaskComponent(myo.MyoComponent):
         # A rare physics blow-up in one of thousands of envs (strong co-contraction against
         # contacts) would otherwise put NaN into the batch and abort training: reset that env.
         cfg.terminations["nan"] = TerminationTermCfg(func=mdp_terminations.nan_detection)
+        cfg.terminations["nan_obs"] = TerminationTermCfg(func=nonfinite_obs, params={"asset_cfg": body})
 
         cfg.metrics.update({
             "reach": MetricsTermCfg(func=reach_reward, params={**geo, "sigma": c.reach_sigma}),
