@@ -58,12 +58,14 @@ assert torch.allclose(_control_error(env, **ctl)[:, 2], torch.tensor(0.5, device
 # steering targets: steps of at most frac from the current angle; frac grows once tracking is good
 sw = robot.joint_names.index("steering")
 st["cmd"][:] = 0
-st["cmd"][:, 0], st["mode"][:] = ELEMENTS.index("steering_wheel"), MOVE
+st["cmd"][:, :2], st["mode"][:] = ELEMENTS.index("steering_wheel"), MOVE
 q[:, sw] = 0.5
 robot.write_joint_state_to_sim(q, torch.zeros_like(q))
 ids, mc = torch.arange(env.num_envs, device=env.device), (0.1, 0.05)
 st.pop("frac", None), st.pop("err_ema", None)
 sample_values(env, ids, mc, len(ctl["gears"]))
+assert torch.equal(st["value"][:, 0], st["value"][:, 1]), "both hands need the same wheel target"
+env.episode_length_buf[:] = 1000          # past the settling time
 assert ((st["value"][:, 0] * ctl["full"][0] - 0.5).abs() <= 0.1 * ctl["full"][0] + 1e-5).all(), "step from current angle"
 for _ in range(300):                      # tracking perfectly: wheel at every new target
     q[:, sw] = st["value"][:, 0] * ctl["full"][0]

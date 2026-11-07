@@ -112,6 +112,7 @@ def sample_values(env: ManagerBasedRlEnv, env_ids: torch.Tensor | None, move_cur
         q = env.scene[c.name].data.joint_pos[env_ids][:, c.joint_ids][:, :-1] / torch.tensor(ctl["full"], device=env.device)
         cur = q.gather(1, cmd.clamp_min(1) - 1)
     u = torch.rand(cmd.shape, device=env.device)
+    u = torch.where(steer, u[:, :1].expand_as(u), u)     # both hands on the wheel: one target
     v = (cur + (2 * u - 1) * frac).clamp(-1.0, 1.0)
     v = torch.where(steer, v, v.clamp_min(0.0))
     top = max(1, round(frac * (n_gears - 1)))            # gears unlock in table order
@@ -125,7 +126,8 @@ def resample_value(env: ManagerBasedRlEnv, env_ids: torch.Tensor, move_curriculu
     below a quarter of what standing still gives (mean step = frac / 2), then draw new targets."""
     st = _state(env)
     frac = move_frac(env, *move_curriculum)
-    mask = _move_mask(env)[env_ids]
+    settled = env.episode_length_buf[env_ids] * env.step_dt > 2.5    # grasp done, arm has dropped
+    mask = _move_mask(env)[env_ids] * settled[:, None]
     if mask.sum() > 0:
         err = float((_control_error(env, **_ctl(env))[env_ids] * mask).sum() / mask.sum())
         st["err_ema"] = 0.98 * st.get("err_ema", frac / 2) + 0.02 * err
