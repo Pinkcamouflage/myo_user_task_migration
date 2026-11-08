@@ -1,7 +1,9 @@
 """Render one clip per touch task (limb -> element) with a trained policy, plus a combined MP4.
 
 Run:  .venv/Scripts/python.exe -m myo_core.task.driver_touch.render_tasks --checkpoint logs/.../model_59.pt
-      [--seconds 20] [--out <dir>] [hydra overrides, e.g. task.reset_noise=0]
+      [--seconds 20] [--out <dir>] [--device cpu] [hydra overrides, e.g. task.reset_noise=0]
+      --steering task.teacher=steering task.move_prob=0.8: one clip, both hands steer to
+      changing targets (stage-2 teacher), overlay shows target vs wheel angle.
 
 Only the body and the controls are drawn (no car interior). The commanded element is tinted
 orange, its grip point shown green; the overlay prints live reach distance, contact and grasp.
@@ -24,7 +26,7 @@ from mjlab.rl import MjlabOnPolicyRunner, RslRlVecEnvWrapper
 from mjlab.tasks.registry import load_env_cfg, load_rl_cfg
 
 from myo_core import myo_mjlab_register
-from .driver_touch_task_component import ELEMENTS, LIMBS, _distance, _limb_scores, _state
+from .driver_touch_task_component import ELEMENTS, LIMBS, MOVE, _distance, _limb_scores, _state
 
 GRIP_SITE = {"shifter": "grip_shifter", "handbrake": "grip_handbrake", "clutch_pedal": "grip_clutch_pedal",
              "brake_pedal": "grip_brake_pedal", "gas_pedal": "grip_gas_pedal"}
@@ -37,6 +39,8 @@ def main() -> None:
     ap.add_argument("--out", help="default: new folder on the Desktop")
     ap.add_argument("--width", type=int, default=1280)
     ap.add_argument("--height", type=int, default=720)
+    ap.add_argument("--device", default="cuda:0")
+    ap.add_argument("--steering", action="store_true")
     args, overrides = ap.parse_known_args()
     out = Path(args.out) if args.out else (
         Path.home() / "Desktop" / f"driver_touch_{datetime.now():%Y%m%d-%H%M%S}")
@@ -56,18 +60,21 @@ def main() -> None:
     env_cfg = load_env_cfg("MyoUser", play=True)
     env_cfg.viewer.width, env_cfg.viewer.height = args.width, args.height
     env_cfg.viewer.max_extra_envs = 0
-    env = ManagerBasedRlEnv(cfg=env_cfg, device="cuda:0", render_mode="rgb_array")
+    env = ManagerBasedRlEnv(cfg=env_cfg, device=args.device, render_mode="rgb_array")
     agent_cfg = load_rl_cfg("MyoUser")
     vec = RslRlVecEnvWrapper(env, clip_actions=agent_cfg.clip_actions)
-    runner = MjlabOnPolicyRunner(vec, asdict(agent_cfg), device="cuda:0")
-    runner.load(args.checkpoint, load_cfg={"actor": True}, strict=True, map_location="cuda:0")
-    policy = runner.get_inference_policy(device="cuda:0")
+    runner = MjlabOnPolicyRunner(vec, asdict(agent_cfg), device=args.device)
+    runner.load(args.checkpoint, load_cfg={"actor": True}, strict=True, map_location=args.device)
+    policy = runner.get_inference_policy(device=args.device)
 
     m = env.sim.mj_model
     geo = env.reward_manager.get_term_cfg("reach").params
     geo = {k: geo[k] for k in ("asset_cfg", "site_cfg", "rim_axis", "rim_radius")}
     font = ImageFont.load_default(size=28)
     tasks = [(limb, e) for limb in LIMBS for e in myo_cfg.task.limb_targets.get(limb, [])]
+    if args.steering:
+        tasks = [("right_hand", "steering_wheel")]
+    sw = env.scene["driver"].joint_names.index("steering")
     steps = int(round(args.seconds / env.step_dt))
     all_frames = []
 
@@ -85,6 +92,10 @@ def main() -> None:
         vec.reset()
         _state(env)["cmd"][:] = 0
         _state(env)["cmd"][:, L] = E
+        if args.steering:                      # both hands, move mode; targets resample on their own
+            _state(env)["cmd"][:, LIMBS.index("left_hand")] = E
+            _state(env)["mode"][:, [L, LIMBS.index("left_hand")]] = MOVE
+            _state(env)["value"][:] = 0.0
         obs = vec.get_observations()
         frames = []
         with torch.inference_mode():
@@ -94,6 +105,12 @@ def main() -> None:
                 info = (f"{limb.replace('_', ' ')}  ->  {element.replace('_', ' ')}    t = {k * env.step_dt:4.1f} s\n"
                         f"distance {d:5.1f} cm   contact {int(touch[0, L, E - 1])}   "
                         f"grasp {float(grasp[0, L, E - 1]):.2f}")
+                if args.steering:
+                    tgt = float(_state(env)["value"][0, L]) * myo_cfg.task.steer_max
+                    ang = float(env.scene["driver"].data.joint_pos[0, sw])
+                    info = (f"both hands -> steering    t = {k * env.step_dt:4.1f} s\n"
+                            f"target {np.degrees(tgt):6.1f} deg   wheel {np.degrees(ang):6.1f} deg   "
+                            f"error {np.degrees(abs(tgt - ang)):5.1f} deg")
                 img = Image.fromarray(env.render())
                 ImageDraw.Draw(img).multiline_text((20, 16), info, fill=(20, 20, 20), font=font, spacing=8)
                 frames.append(np.asarray(img))
