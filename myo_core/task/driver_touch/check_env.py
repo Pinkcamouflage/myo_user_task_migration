@@ -18,7 +18,7 @@ from mjlab.tasks.registry import load_env_cfg, load_rl_cfg
 from myo_core import myo_mjlab_register
 from myo_core.rl import FiLMModel
 from myo_core.task.driver_touch.driver_touch_task_component import (
-    ELEMENTS, LIMBS, MOVE, SLOT, _closure, _control_error, _rim_grip, _target_points, _geo, _effectors, _limb_scores, _palm_touch, _state, move_progress, resample_value, sample_values)
+    ELEMENTS, LIMBS, MOVE, SLOT, _closure, _control_error, _move_touch, _rim_grip, _target_points, _geo, _effectors, _limb_scores, _palm_touch, _state, move_progress, resample_value, sample_values)
 
 root = Path(__file__).resolve().parents[3]
 with initialize_config_dir(version_base=None, config_dir=str(root / "myo_config"), job_name="check"):
@@ -99,6 +99,9 @@ assert all(torch.isfinite(v).all() for v in obs.values()), "non-finite observati
 assert not (_palm_touch(env) & ~_limb_scores(env)[0]).any(), "palm contact must be a limb contact"
 g = _rim_grip(env)
 assert ((g >= 0) & (g <= 1)).all() and (g[:, [LIMBS.index("right_foot"), LIMBS.index("left_foot")]] == 0).all(), g
+both = (_state(env)["cmd"][:, [0, 1]] == ELEMENTS.index("steering_wheel")).all(-1)   # hands share the weaker grip
+mt = _move_touch(env)[:, :, 0]
+assert torch.equal(mt[both, 0], mt[both, 1]) and (mt[both, 0] <= g[both][:, :2].max(-1).values).all()
 geo = _geo(env)
 tp = _target_points(env, _effectors(env, geo["asset_cfg"]), geo["site_cfg"], geo["rim_axis"], geo["rim_radius"], geo["rim_side"])
 centre = env.scene["driver"].data.site_pos_w[:, geo["site_cfg"].site_ids[0]]

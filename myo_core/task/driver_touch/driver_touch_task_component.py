@@ -333,9 +333,15 @@ def _palm_touch(env) -> torch.Tensor:
 
 
 def _move_touch(env) -> torch.Tensor:
-    """[B, L, E-1] move credit gate: steering wheel: _rim_grip; other elements: _palm_touch."""
+    """[B, L, E-1] move credit gate: other elements: _palm_touch; steering wheel: _rim_grip of
+    the weaker hand among those on the wheel (else the right hand steers alone)."""
     gate = _palm_touch(env).float()
-    gate[..., TARGET_ELEMENTS.index("steering_wheel")] = _rim_grip(env)
+    g = _rim_grip(env)
+    H = [LIMBS.index("right_hand"), LIMBS.index("left_hand")]
+    on = _state(env)["cmd"][:, H] == ELEMENTS.index("steering_wheel")
+    weak = g[:, H].masked_fill(~on, torch.inf).amin(-1, keepdim=True)
+    g[:, H] = torch.where(on, weak, g[:, H])
+    gate[..., TARGET_ELEMENTS.index("steering_wheel")] = g
     return gate
 
 

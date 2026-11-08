@@ -56,7 +56,7 @@ class DriverTouchTaskConfig(TaskConfig):
         "move_progress": 20.0,  # error reduction per s (x dt: telescopes to 20 x total reduction)
         "effort": -0.002,    # sum of squared muscle excitations
         "wrap": 1.0,         # hands on the wheel: form-closure grip on their own half (9 / 3 o'clock)
-        "elbow_extension": -2.0,  # rad of elbow flexion missing to elbow_min_flex (straight, locked arm)
+        "elbow_extension": -4.0,  # rad of elbow flexion missing to elbow_min_flex (straight, locked arm)
     })
     elbow_min_flex: float = 0.35           # rad (20 deg); a locked elbow costs no muscle effort
     penalize_idle_contacts: bool = False   # also penalise "none" limbs touching controls
