@@ -436,6 +436,9 @@ class DriverTouchTaskComponent(myo.MyoComponent):
                 "act": ObservationTermCfg(func=myo.act, params={"asset_cfg": body}),
                 "touch": ObservationTermCfg(func=touch_obs),
             }),
+            # control positions (wheel angle, pedal travel, ...): a driver feels them; needed to
+            # track a target value, which arm pose alone (grip varies) did not give
+            "controls": ObservationGroupCfg(terms={"q": ObservationTermCfg(func=myo.joint_qpos, params={"asset_cfg": car})}),
             "task_state": ObservationGroupCfg(terms={        # privileged, critic only
                 "controls": ObservationTermCfg(func=myo.joint_qpos, params={"asset_cfg": car}),
                 "distance": ObservationTermCfg(func=distance_obs, params=geo),
@@ -517,5 +520,5 @@ class DriverTouchTaskComponent(myo.MyoComponent):
                                           "init_concentration": c.beta_concentration}
         elif c.action_distribution != "gaussian":
             raise ValueError(f"action_distribution: {c.action_distribution!r}")
-        cfg.obs_groups = {"actor": ("agent_state", "condition"),
+        cfg.obs_groups = {"actor": ("agent_state", "controls", "condition"),
                           "critic": ("agent_state", "task_state", "condition")}
