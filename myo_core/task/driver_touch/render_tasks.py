@@ -15,6 +15,7 @@ from datetime import datetime
 from pathlib import Path
 
 import imageio.v3 as iio
+import mujoco
 import numpy as np
 import torch
 from hydra import compose, initialize_config_dir
@@ -42,6 +43,11 @@ def main() -> None:
     ap.add_argument("--height", type=int, default=720)
     ap.add_argument("--device", default="cuda:0")
     ap.add_argument("--steering", action="store_true")
+    ap.add_argument("--camera", type=float, nargs=6, metavar=("X", "Y", "Z", "DIST", "ELEV", "AZIM"),
+                    help="override the viewer camera (lookat, distance, elevation, azimuth)")
+    ap.add_argument("--pov", action="store_true", help="steering: camera at the driver's eyes, aimed at the wheel")
+    ap.add_argument("--bones", action="store_true", help="hide muscles, darker skeleton")
+    ap.add_argument("--pov-offset", type=float, nargs=3, default=(0.0, 0.0, 0.0), help="eye offset from the eye body (m)")
     ap.add_argument("--frac", type=float, help="steering: fix the curriculum step (1 = +-steer_max)")
     args, overrides = ap.parse_known_args()
     out = Path(args.out) if args.out else (
@@ -62,6 +68,9 @@ def main() -> None:
     env_cfg = load_env_cfg("MyoUser", play=True)
     env_cfg.viewer.width, env_cfg.viewer.height = args.width, args.height
     env_cfg.viewer.max_extra_envs = 0
+    if args.camera:
+        v, c = env_cfg.viewer, args.camera
+        v.lookat, v.distance, v.elevation, v.azimuth = tuple(c[:3]), c[3], c[4], c[5]
     env = ManagerBasedRlEnv(cfg=env_cfg, device=args.device, render_mode="rgb_array")
     agent_cfg = load_rl_cfg("MyoUser")
     vec = RslRlVecEnvWrapper(env, clip_actions=agent_cfg.clip_actions)
@@ -73,6 +82,12 @@ def main() -> None:
     geo = env.reward_manager.get_term_cfg("reach").params
     geo = {k: geo[k] for k in ("asset_cfg", "site_cfg", "rim_axis", "rim_radius")}
     font = ImageFont.load_default(size=28)
+    if args.bones:                             # skeleton only, darker: no muscle/tendon lines
+        m.tendon_rgba[:, 3] = 0.0              # muscles are drawn as tendons
+        car = {m.body(b).name.split("/")[-1] for b in range(m.nbody)} & set(ELEMENTS) | {"cockpit"}
+        for g in range(m.ngeom):
+            if m.geom_type[g] == mujoco.mjtGeom.mjGEOM_MESH and m.geom_group[g] < 3                     and m.body(m.geom_bodyid[g]).name.split("/")[-1] not in car:
+                m.geom_matid[g], m.geom_rgba[g] = -1, (0.3, 0.27, 0.22, 1.0)
     tasks = [(limb, e) for limb in LIMBS for e in myo_cfg.task.limb_targets.get(limb, [])]
     if args.steering:
         tasks = [("right_hand", "steering_wheel")]
@@ -100,6 +115,16 @@ def main() -> None:
             _state(env)["value"][:] = 0.0
             if args.frac:
                 _state(env)["frac"] = args.frac
+        if args.pov:                           # driver's view: from the eye body, aimed at the wheel
+            d = env.sim.data
+            eye = d.xpos[0, next(b for b in range(m.nbody) if m.body(b).name.split("/")[-1] in ("fixed-eye",))]
+            eye = eye.cpu().numpy() + np.array(args.pov_offset)
+            tgt = d.site_xpos[0, next(i for i in range(m.nsite) if m.site(i).name.endswith("steering_wheel"))].cpu().numpy()
+            v = tgt - eye
+            cam = env._offline_renderer._cam
+            cam.lookat[:], cam.distance = tgt, np.linalg.norm(v)
+            cam.azimuth = np.degrees(np.arctan2(v[1], v[0]))
+            cam.elevation = np.degrees(np.arcsin(v[2] / np.linalg.norm(v)))
         obs = vec.get_observations()
         frames = []
         with torch.inference_mode():
