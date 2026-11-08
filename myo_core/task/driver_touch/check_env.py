@@ -18,7 +18,7 @@ from mjlab.tasks.registry import load_env_cfg, load_rl_cfg
 from myo_core import myo_mjlab_register
 from myo_core.rl import FiLMModel
 from myo_core.task.driver_touch.driver_touch_task_component import (
-    ELEMENTS, LIMBS, MOVE, SLOT, _control_error, _limb_scores, _palm_touch, _state, move_progress, resample_value, sample_values)
+    ELEMENTS, LIMBS, MOVE, SLOT, _closure, _control_error, _rim_grip, _target_points, _geo, _effectors, _limb_scores, _palm_touch, _state, move_progress, resample_value, sample_values)
 
 root = Path(__file__).resolve().parents[3]
 with initialize_config_dir(version_base=None, config_dir=str(root / "myo_config"), job_name="check"):
@@ -28,6 +28,13 @@ HydraConfig.instance().set_config(cfg)
 with open_dict(cfg):
     cfg.pop("hydra")
 myo_mjlab_register(OmegaConf.to_object(cfg))
+
+# form closure: points around the tube cross-section
+d = torch.deg2rad
+phi = d(torch.tensor([[0., 120, 240, 0], [0, 10, 0, 0], [30, 0, 0, 0], [0, 180, 0, 0], [350, 100, 200, 0]]))
+f = torch.tensor([[1, 1, 1, 0], [1, 1, 0, 0], [1, 0, 0, 0], [1, 1, 0, 0], [1, 1, 1, 0]], dtype=torch.bool)
+c = _closure(phi, f)
+assert torch.allclose(c, torch.tensor([1.0, 10 / 180, 0.0, 1.0, 1.0])), c
 
 env = ManagerBasedRlEnv(load_env_cfg("MyoUser"), device="cuda:0")
 obs, _ = env.reset()
@@ -90,6 +97,13 @@ for _ in range(30):
                                                              device=env.device) - 1)
 assert all(torch.isfinite(v).all() for v in obs.values()), "non-finite observation"
 assert not (_palm_touch(env) & ~_limb_scores(env)[0]).any(), "palm contact must be a limb contact"
+g = _rim_grip(env)
+assert ((g >= 0) & (g <= 1)).all() and (g[:, [LIMBS.index("right_foot"), LIMBS.index("left_foot")]] == 0).all(), g
+geo = _geo(env)
+tp = _target_points(env, _effectors(env, geo["asset_cfg"]), geo["site_cfg"], geo["rim_axis"], geo["rim_radius"], geo["rim_side"])
+centre = env.scene["driver"].data.site_pos_w[:, geo["site_cfg"].site_ids[0]]
+lat = (tp[:, LIMBS.index("left_hand")] - tp[:, LIMBS.index("right_hand")]).norm(dim=-1)
+assert torch.allclose(lat, torch.full_like(lat, 2 * geo["rim_radius"]), atol=1e-4), lat   # 9 and 3 o'clock: opposite
 terms = {n: float(env.reward_manager._step_reward[:, i].mean()) for i, n in enumerate(env.reward_manager.active_terms)}
 print("reward terms (mean, last step):", {k: round(v, 4) for k, v in terms.items()})
 

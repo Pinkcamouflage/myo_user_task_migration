@@ -80,7 +80,7 @@ def main() -> None:
 
     m = env.sim.mj_model
     geo = env.reward_manager.get_term_cfg("reach").params
-    geo = {k: geo[k] for k in ("asset_cfg", "site_cfg", "rim_axis", "rim_radius")}
+    geo = {k: geo[k] for k in ("asset_cfg", "site_cfg", "rim_axis", "rim_radius", "rim_side")}
     font = ImageFont.load_default(size=28)
     if args.bones:                             # skeleton only, darker: no muscle/tendon lines
         m.tendon_rgba[:, 3] = 0.0              # muscles are drawn as tendons

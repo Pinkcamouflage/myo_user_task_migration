@@ -9,6 +9,7 @@ tells the policy where to go. Per-episode task state lives in env.metadata["driv
 from __future__ import annotations
 
 import mujoco
+import numpy as np
 import torch
 
 from mjlab.actuator import XmlActuatorCfg
@@ -22,6 +23,7 @@ from mjlab.managers.observation_manager import ObservationGroupCfg, ObservationT
 from mjlab.managers.scene_entity_config import SceneEntityCfg
 from mjlab.managers.termination_manager import TerminationTermCfg
 from mjlab.rl import RslRlOnPolicyRunnerCfg
+from mjlab.utils.lab_api.math import quat_apply
 from mjlab.sensor import ContactMatch, ContactSensorCfg
 from mjlab.viewer.viewer_config import ViewerConfig
 
@@ -192,22 +194,83 @@ def _effectors(env, asset_cfg: SceneEntityCfg) -> torch.Tensor:
     return torch.stack(out, 1)
 
 
-def _target_points(env, eff: torch.Tensor, site_cfg: SceneEntityCfg, rim_axis, rim_radius) -> torch.Tensor:
-    """[B, L, 3] commanded grip point per limb (rim: closest rim point to the effector)."""
+def _rim_side(env, site_cfg: SceneEntityCfg, rim_side) -> torch.Tensor:
+    """[B, 3] 9 o'clock direction of the wheel (driver's left at angle 0), turning with it."""
+    q = env.scene[site_cfg.name].data.site_quat_w[:, site_cfg.site_ids[0]]
+    return quat_apply(q, torch.tensor(rim_side, device=env.device).expand(q.shape[0], 3))
+
+
+def _target_points(env, eff: torch.Tensor, site_cfg: SceneEntityCfg, rim_axis, rim_radius, rim_side) -> torch.Tensor:
+    """[B, L, 3] commanded grip point per limb (rim: left hand 9 o'clock, right hand 3 o'clock,
+    turning with the wheel; feet: closest rim point)."""
     sites = env.scene[site_cfg.name].data.site_pos_w[:, site_cfg.site_ids]   # [B, 6, 3] in TARGET_ELEMENTS order
     centre = sites[:, :1]
     axis = torch.tensor(rim_axis, device=env.device)
     rel = eff - centre
     radial = rel - (rel @ axis)[..., None] * axis
     rim = centre + rim_radius * radial / radial.norm(dim=-1, keepdim=True).clamp_min(1e-6)
+    side = rim_radius * _rim_side(env, site_cfg, rim_side)
+    rim = rim.clone()
+    rim[:, LIMBS.index("left_hand")] = centre[:, 0] + side
+    rim[:, LIMBS.index("right_hand")] = centre[:, 0] - side
     pts = torch.cat([rim[:, :, None], sites[:, None, 1:].expand(-1, len(LIMBS), -1, -1)], 2)  # [B, L, 6, 3]
     cmd = _state(env)["cmd"].clamp_min(1) - 1
     return pts.gather(2, cmd[..., None, None].expand(-1, -1, 1, 3)).squeeze(2)
 
 
-def _distance(env, asset_cfg, site_cfg, rim_axis, rim_radius) -> torch.Tensor:
+def _distance(env, asset_cfg, site_cfg, rim_axis, rim_radius, rim_side) -> torch.Tensor:
     eff = _effectors(env, asset_cfg)
-    return (_target_points(env, eff, site_cfg, rim_axis, rim_radius) - eff).norm(dim=-1)   # [B, L]
+    return (_target_points(env, eff, site_cfg, rim_axis, rim_radius, rim_side) - eff).norm(dim=-1)   # [B, L]
+
+
+def _geo(env) -> dict:
+    p = env.reward_manager.get_term_cfg("reach").params
+    return {k: p[k] for k in ("asset_cfg", "site_cfg", "rim_axis", "rim_radius", "rim_side")}
+
+
+def _closure(phi: torch.Tensor, found: torch.Tensor) -> torch.Tensor:
+    """[B] how well points at angles phi [B, N] (where found) surround a circle: 1 when the
+    largest angular gap is <= 180 deg (form closure), linear to 0 for a single point."""
+    p = phi.masked_fill(~found, torch.inf).sort(-1).values
+    n = found.sum(-1)
+    inner = torch.arange(phi.shape[-1] - 1, device=phi.device) < (n - 1)[:, None]
+    gaps = torch.where(inner, p.diff(dim=-1), 0.0)
+    last = p.gather(-1, (n - 1).clamp_min(0)[:, None]).squeeze(-1)
+    gap = torch.maximum(gaps.amax(-1), p[:, 0] + 2 * torch.pi - last)
+    gap = torch.where(n >= 2, gap, 2 * torch.pi)
+    return ((2 * torch.pi - gap) / torch.pi).clamp(0, 1)
+
+
+def _rim_grip(env) -> torch.Tensor:
+    """[B, L] steering grip quality per hand (feet 0): form closure x own half of the wheel.
+    Form closure: the hand's contact points, projected into the rim's cross-section (plane of
+    the wheel axis and the radial direction), surround the tube. Score 1 when the largest
+    angular gap between them is <= 180 deg, falling linearly to 0 for a single point.
+    Own half: left hand on the 9 o'clock half, right hand on the 3 o'clock half."""
+    g, st = _geo(env), _state(env)
+    _segment_contacts(env)                                    # resolves primary_idx
+    sens = env.scene["touch_steering_wheel"].data
+    found = sens.found[:, st["primary_idx"]] > 0
+    pos = sens.pos[:, st["primary_idx"]]
+    centre = env.scene[g["site_cfg"].name].data.site_pos_w[:, g["site_cfg"].site_ids[0]][:, None]
+    axis = torch.tensor(g["rim_axis"], device=env.device)
+    rel = pos - centre
+    h = rel @ axis
+    r = (rel - h[..., None] * axis).norm(dim=-1)
+    phi = torch.atan2(h, r - g["rim_radius"])                  # angle around the tube
+    side = _rim_side(env, g["site_cfg"], g["rim_side"])
+    eff = _effectors(env, g["asset_cfg"])
+    out = torch.zeros(env.num_envs, len(LIMBS), device=env.device)
+    i = 0
+    for L, limb in enumerate(LIMBS):
+        n_b = len(LIMB_BODIES[limb])
+        if limb.endswith("hand"):
+            wrap = _closure(phi[:, i:i + n_b], found[:, i:i + n_b])
+            sign = 1.0 if limb == "left_hand" else -1.0
+            own = (((eff[:, L] - centre[:, 0]) * side).sum(-1) * sign > 0).float()
+            out[:, L] = wrap * own
+        i += n_b
+    return out
 
 
 def _control_error(env, car_cfg: SceneEntityCfg, full: list[float], gears: list[list[float]],
@@ -269,6 +332,13 @@ def _palm_touch(env) -> torch.Tensor:
     return torch.stack(out, 1)
 
 
+def _move_touch(env) -> torch.Tensor:
+    """[B, L, E-1] move credit gate: steering wheel: _rim_grip; other elements: _palm_touch."""
+    gate = _palm_touch(env).float()
+    gate[..., TARGET_ELEMENTS.index("steering_wheel")] = _rim_grip(env)
+    return gate
+
+
 def _of_target(x: torch.Tensor, cmd: torch.Tensor) -> torch.Tensor:
     """Select element (cmd-1) per limb from [B, L, E-1]; 0 where cmd is none."""
     v = x.float().gather(2, (cmd.clamp_min(1) - 1)[..., None]).squeeze(2)
@@ -293,8 +363,8 @@ def touch_obs(env: ManagerBasedRlEnv) -> torch.Tensor:
     return torch.log1p(f.norm(dim=-1))
 
 
-def distance_obs(env, asset_cfg, site_cfg, rim_axis, rim_radius) -> torch.Tensor:
-    return _distance(env, asset_cfg, site_cfg, rim_axis, rim_radius) * (_state(env)["cmd"] > 0)
+def distance_obs(env, asset_cfg, site_cfg, rim_axis, rim_radius, rim_side) -> torch.Tensor:
+    return _distance(env, asset_cfg, site_cfg, rim_axis, rim_radius, rim_side) * (_state(env)["cmd"] > 0)
 
 
 def target_contact_obs(env) -> torch.Tensor:
@@ -303,9 +373,9 @@ def target_contact_obs(env) -> torch.Tensor:
 
 
 # ----------------------------------------------------------------------------- rewards
-def reach_reward(env, asset_cfg, site_cfg, rim_axis, rim_radius, sigma) -> torch.Tensor:
+def reach_reward(env, asset_cfg, site_cfg, rim_axis, rim_radius, rim_side, sigma) -> torch.Tensor:
     cmd = _state(env)["cmd"]
-    d = _distance(env, asset_cfg, site_cfg, rim_axis, rim_radius)
+    d = _distance(env, asset_cfg, site_cfg, rim_axis, rim_radius, rim_side)
     return _mean_active(torch.exp(-d / sigma), (cmd > 0).float())
 
 
@@ -322,14 +392,26 @@ def grasp_reward(env) -> torch.Tensor:
     return _mean_active(_of_target(grasp, cmd), ((cmd > 0) & hands).float())
 
 
+def wrap_reward(env) -> torch.Tensor:
+    """Mean over hands commanded to the wheel: _rim_grip (form closure on the own half)."""
+    on_wheel = _state(env)["cmd"] == ELEMENTS.index("steering_wheel")
+    return _mean_active(_rim_grip(env), on_wheel.float())
+
+
+def elbow_extension(env, asset_cfg: SceneEntityCfg, min_flex: float) -> torch.Tensor:
+    """Sum over both elbows of flexion missing to min_flex (rad): no locked, straight arms."""
+    q = env.scene[asset_cfg.name].data.joint_pos[:, asset_cfg.joint_ids]
+    return (min_flex - q).clamp_min(0).sum(-1)
+
+
 def _move_mask(env) -> torch.Tensor:
     st = _state(env)
     return ((st["cmd"] > 0) & (st["mode"] == MOVE)).float()
 
 
 def move_reward(env, sigma, **ctl) -> torch.Tensor:
-    """Tracking only counts while the palm (feet: the foot) touches the element."""
-    touch = _palm_touch(env)
+    """Tracking only counts while gripping (_move_touch)."""
+    touch = _move_touch(env)
     track = torch.exp(-_control_error(env, **ctl) / sigma) * _of_target(touch, _state(env)["cmd"])
     return _mean_active(track, _move_mask(env))
 
@@ -344,7 +426,7 @@ def move_progress(env, **ctl) -> torch.Tensor:
     st["prev_err"], st["prev_value"] = err.clone(), st["value"].clone()
     if prev is None:
         return torch.zeros(env.num_envs, device=env.device)
-    touch = _palm_touch(env)
+    touch = _move_touch(env)
     same = (st["value"] == prev_v) & (env.episode_length_buf > 1)[:, None]
     r = ((prev - err) / env.step_dt).clamp(-5.0, 5.0) * same * _of_target(touch, st["cmd"])
     return _mean_active(r, _move_mask(env))
@@ -397,6 +479,9 @@ class DriverTouchTaskComponent(myo.MyoComponent):
         mujoco.mj_forward(model, data)
         self.rim_axis = data.site("steering_rim").xmat.reshape(3, 3)[:, 2].tolist()
         self.rim_radius = float(model.site("steering_rim").size[0])
+        xmat = data.site("steering_rim").xmat.reshape(3, 3)
+        left = np.array([0.0, 1.0, 0.0]) - xmat[1, 2] * xmat[:, 2]      # world +y (driver's left) in the rim plane
+        self.rim_side = (xmat.T @ (left / np.linalg.norm(left))).tolist()   # in the rim site frame
         if cfg.teacher:
             cfg.limb_targets = TEACHERS[cfg.teacher]
         rng = {e: model.joint(j).range for e, j in ELEMENT_JOINT.items()}
@@ -433,7 +518,7 @@ class DriverTouchTaskComponent(myo.MyoComponent):
             ContactSensorCfg(name="touch_any", primary=primary, fields=("found", "force"), reduce="netforce"),
             *(ContactSensorCfg(name=f"touch_{e}", primary=primary,
                                secondary=ContactMatch(mode="subtree", pattern=e, entity=ENTITY),
-                               fields=("found",), reduce="none", num_slots=1) for e in TARGET_ELEMENTS))
+                               fields=("found", "pos"), reduce="none", num_slots=1) for e in TARGET_ELEMENTS))
 
         body = SceneEntityCfg(ENTITY, joint_names=self.body_joints, preserve_order=True)
         dependent = SceneEntityCfg(ENTITY, joint_names=[cp[0] for cp in self.couplings], preserve_order=True)
@@ -443,7 +528,10 @@ class DriverTouchTaskComponent(myo.MyoComponent):
         eff = SceneEntityCfg(ENTITY, body_names=[b for l in LIMBS for b in LIMB_EFFECTOR[l]], preserve_order=True)
         sites = SceneEntityCfg(ENTITY, site_names=["steering_rim", *(f"grip_{e}" for e in TARGET_ELEMENTS[1:])],
                                preserve_order=True)
-        geo = {"asset_cfg": eff, "site_cfg": sites, "rim_axis": self.rim_axis, "rim_radius": self.rim_radius}
+        geo = {"asset_cfg": eff, "site_cfg": sites, "rim_axis": self.rim_axis, "rim_radius": self.rim_radius,
+               "rim_side": self.rim_side}
+        elbow = {"asset_cfg": SceneEntityCfg(ENTITY, joint_names=["elbow_flexion", "elbow_flexion_l"], preserve_order=True),
+                 "min_flex": c.elbow_min_flex}
 
         cfg.observations.update({
             "agent_state": ObservationGroupCfg(terms={       # proprioception only
@@ -479,6 +567,8 @@ class DriverTouchTaskComponent(myo.MyoComponent):
                                          weight=w.get("move_coarse", 0.0)),
             "move_progress": RewardTermCfg(func=move_progress, params=ctl, weight=w.get("move_progress", 0.0)),
             "effort": RewardTermCfg(func=effort, params={"asset_cfg": body}, weight=w.get("effort", 0.0)),
+            "wrap": RewardTermCfg(func=wrap_reward, weight=w.get("wrap", 0.0)),
+            "elbow_extension": RewardTermCfg(func=elbow_extension, params=elbow, weight=w.get("elbow_extension", 0.0)),
         })
         unknown = set(w) - set(cfg.rewards)
         if unknown:
@@ -509,6 +599,8 @@ class DriverTouchTaskComponent(myo.MyoComponent):
             "reach": MetricsTermCfg(func=reach_reward, params={**geo, "sigma": c.reach_sigma}),
             "contact": MetricsTermCfg(func=contact_reward),
             "grasp": MetricsTermCfg(func=grasp_reward),
+            "wrap": MetricsTermCfg(func=wrap_reward),
+            "elbow_extension": MetricsTermCfg(func=elbow_extension, params=elbow),
             "move": MetricsTermCfg(func=move_reward, params={**ctl, "sigma": c.move_sigma}),
             "move_error": MetricsTermCfg(func=move_error, params=ctl),
             "move_frac": MetricsTermCfg(func=lambda env, mc: torch.full(
