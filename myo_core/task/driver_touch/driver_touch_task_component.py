@@ -253,6 +253,22 @@ def _limb_scores(env) -> tuple[torch.Tensor, torch.Tensor]:
     return torch.stack(touch, 1), torch.stack(grasp, 1)
 
 
+def _palm_touch(env) -> torch.Tensor:
+    """[B, L, E-1]: hands: the palm (metacarpals) touches the element; feet: any contact.
+    Move credit needs it: steer with a grip or a flat hand, not by pushing with the fingers."""
+    seg = _segment_contacts(env)
+    out, i = [], 0
+    for limb in LIMBS:
+        bodies = LIMB_BODIES[limb]
+        s = seg[..., i:i + len(bodies)]
+        if limb.endswith("hand"):
+            sfx = "_l" if limb == "left_hand" else ""
+            s = s[..., [bodies.index(b + sfx) for b in _GRASP_GROUPS["palm"]]]
+        out.append(s.any(-1))
+        i += len(bodies)
+    return torch.stack(out, 1)
+
+
 def _of_target(x: torch.Tensor, cmd: torch.Tensor) -> torch.Tensor:
     """Select element (cmd-1) per limb from [B, L, E-1]; 0 where cmd is none."""
     v = x.float().gather(2, (cmd.clamp_min(1) - 1)[..., None]).squeeze(2)
@@ -312,8 +328,8 @@ def _move_mask(env) -> torch.Tensor:
 
 
 def move_reward(env, sigma, **ctl) -> torch.Tensor:
-    """Tracking only counts while the limb touches the element (no credit for springs/luck)."""
-    touch, _ = _limb_scores(env)
+    """Tracking only counts while the palm (feet: the foot) touches the element."""
+    touch = _palm_touch(env)
     track = torch.exp(-_control_error(env, **ctl) / sigma) * _of_target(touch, _state(env)["cmd"])
     return _mean_active(track, _move_mask(env))
 
@@ -328,7 +344,7 @@ def move_progress(env, **ctl) -> torch.Tensor:
     st["prev_err"], st["prev_value"] = err.clone(), st["value"].clone()
     if prev is None:
         return torch.zeros(env.num_envs, device=env.device)
-    touch, _ = _limb_scores(env)
+    touch = _palm_touch(env)
     same = (st["value"] == prev_v) & (env.episode_length_buf > 1)[:, None]
     r = ((prev - err) / env.step_dt).clamp(-5.0, 5.0) * same * _of_target(touch, st["cmd"])
     return _mean_active(r, _move_mask(env))

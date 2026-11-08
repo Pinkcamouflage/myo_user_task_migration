@@ -63,6 +63,9 @@ ARM_PLANES = {
 
 # Joints: hinge range (rad), spring stiffness (Nm/rad), damping. Calibration knobs.
 STEER_RANGE = 4.7   # ~1.5 turns each way
+# Parked car, power steering on: ~3 Nm to turn. Without it the wheel followed palm pressure
+# alone; with it, turning pays off only with a firm grip.
+STEER_FRICTION = 3.0
 # Pedal feel: target pad force [N] at fractions of travel, fitted to MuJoCo's cubic joint
 # spring  F = -(k x + a x^2 + b x^3),  x = q - springref  (stiffness="k a b").
 # Hanging pedals press with negative q, the floor-hinged gas pedal with positive q.
@@ -278,7 +281,7 @@ def main():
         L.append(f'  <geom name="car_{n}" type="mesh" mesh="car_{n}" pos="{f3(piv[n])}" {vis} group="1" rgba="0.1 0.1 0.1 1"/>')
     L += [f'  <body name="steering_wheel" pos="{f3(piv["steering_wheel"])}">',
           '    <inertial pos="0 0 0" mass="1.5" diaginertia="0.03 0.015 0.015"/>',
-          f'    <joint name="steering" type="hinge" axis="{f3(axis)}" range="{-STEER_RANGE} {STEER_RANGE}" damping="0.05" armature="0.01"/>',
+          f'    <joint name="steering" type="hinge" axis="{f3(axis)}" range="{-STEER_RANGE} {STEER_RANGE}" damping="0.05" armature="0.01" frictionloss="{STEER_FRICTION}"/>',
           f'    <geom name="steering_wheel" type="mesh" mesh="car_steering_wheel" {vis} rgba="0.08 0.08 0.08 1"/>',
           f'    <site name="steering_wheel" size="0.01" rgba="1 0 0 1"/>',
           # rim circle for reach targets: radius = size[0], normal = column axis

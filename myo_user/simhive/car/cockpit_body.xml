@@ -15,7 +15,7 @@
   <geom name="car_wiper_stalk" type="mesh" mesh="car_wiper_stalk" pos="0.4504 0.2090 0.8138" contype="0" conaffinity="0" group="1" rgba="0.1 0.1 0.1 1"/>
   <body name="steering_wheel" pos="0.3680 0.3572 0.8271">
     <inertial pos="0 0 0" mass="1.5" diaginertia="0.03 0.015 0.015"/>
-    <joint name="steering" type="hinge" axis="-0.9368 -0.0000 0.3499" range="-4.7 4.7" damping="0.05" armature="0.01"/>
+    <joint name="steering" type="hinge" axis="-0.9368 -0.0000 0.3499" range="-4.7 4.7" damping="0.05" armature="0.01" frictionloss="3.0"/>
     <geom name="steering_wheel" type="mesh" mesh="car_steering_wheel" contype="0" conaffinity="0" rgba="0.08 0.08 0.08 1"/>
     <site name="steering_wheel" size="0.01" rgba="1 0 0 1"/>
     <site name="steering_rim" type="cylinder" size="0.1777 0.001" zaxis="-0.9368 -0.0000 0.3499" group="4" rgba="0 1 0 0.3"/>

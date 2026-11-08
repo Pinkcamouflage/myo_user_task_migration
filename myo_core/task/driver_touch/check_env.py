@@ -18,7 +18,7 @@ from mjlab.tasks.registry import load_env_cfg, load_rl_cfg
 from myo_core import myo_mjlab_register
 from myo_core.rl import FiLMModel
 from myo_core.task.driver_touch.driver_touch_task_component import (
-    ELEMENTS, LIMBS, MOVE, SLOT, _control_error, _state, move_progress, resample_value, sample_values)
+    ELEMENTS, LIMBS, MOVE, SLOT, _control_error, _limb_scores, _palm_touch, _state, move_progress, resample_value, sample_values)
 
 root = Path(__file__).resolve().parents[3]
 with initialize_config_dir(version_base=None, config_dir=str(root / "myo_config"), job_name="check"):
@@ -89,6 +89,7 @@ for _ in range(30):
     obs, rew, term, trunc, extras = env.step(2 * torch.rand(env.num_envs, env.action_manager.total_action_dim,
                                                              device=env.device) - 1)
 assert all(torch.isfinite(v).all() for v in obs.values()), "non-finite observation"
+assert not (_palm_touch(env) & ~_limb_scores(env)[0]).any(), "palm contact must be a limb contact"
 terms = {n: float(env.reward_manager._step_reward[:, i].mean()) for i, n in enumerate(env.reward_manager.active_terms)}
 print("reward terms (mean, last step):", {k: round(v, 4) for k, v in terms.items()})
 
