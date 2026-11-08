@@ -4,6 +4,7 @@ Run:  .venv/Scripts/python.exe -m myo_core.task.driver_touch.render_tasks --chec
       [--seconds 20] [--out <dir>] [--device cpu] [hydra overrides, e.g. task.reset_noise=0]
       --steering task.teacher=steering task.move_prob=0.8: one clip, both hands steer to
       changing targets (stage-2 teacher), overlay shows target vs wheel angle.
+      --frac 0.85 fixes the curriculum step (default: starts at min_frac).
 
 Only the body and the controls are drawn (no car interior). The commanded element is tinted
 orange, its grip point shown green; the overlay prints live reach distance, contact and grasp.
@@ -41,6 +42,7 @@ def main() -> None:
     ap.add_argument("--height", type=int, default=720)
     ap.add_argument("--device", default="cuda:0")
     ap.add_argument("--steering", action="store_true")
+    ap.add_argument("--frac", type=float, help="steering: fix the curriculum step (1 = +-steer_max)")
     args, overrides = ap.parse_known_args()
     out = Path(args.out) if args.out else (
         Path.home() / "Desktop" / f"driver_touch_{datetime.now():%Y%m%d-%H%M%S}")
@@ -96,6 +98,8 @@ def main() -> None:
             _state(env)["cmd"][:, LIMBS.index("left_hand")] = E
             _state(env)["mode"][:, [L, LIMBS.index("left_hand")]] = MOVE
             _state(env)["value"][:] = 0.0
+            if args.frac:
+                _state(env)["frac"] = args.frac
         obs = vec.get_observations()
         frames = []
         with torch.inference_mode():
