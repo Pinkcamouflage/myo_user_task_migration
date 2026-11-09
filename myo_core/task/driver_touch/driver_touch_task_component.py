@@ -249,10 +249,15 @@ def _power_grip(phi: torch.Tensor, found: torch.Tensor) -> torch.Tensor:
     (_HAND order): the palm touches, each finger reaches round to the far side of the tube
     (largest angle from the palm 45 deg -> 0, >= 135 deg -> 1, mean over fingers 2-5), the
     contacts surround the tube (_closure), and the thumb on the rim adds the other half.
+    The palm must face the driver (phi +90 deg = driver-side face of the tube, rim_axis points
+    to the driver): 1 within 45 deg, falling linearly to 0 at the back face. Without it a hand
+    hooked round the outer edge from behind (palm outside, fingers on the back) scored high.
     Pinching the rim between fingers (no palm) scores 0."""
     pi = _GROUP_IDX["palm"]
     pf = found[:, pi]
     palm = torch.atan2((torch.sin(phi[:, pi]) * pf).sum(-1), (torch.cos(phi[:, pi]) * pf).sum(-1))
+    off = (torch.remainder(palm - torch.pi / 2 + torch.pi, 2 * torch.pi) - torch.pi).abs()
+    face = ((torch.pi - off) / (0.75 * torch.pi)).clamp(0, 1)
     fingers = []
     for k in (2, 3, 4, 5):
         fi = _GROUP_IDX[f"finger{k}"]
@@ -260,7 +265,7 @@ def _power_grip(phi: torch.Tensor, found: torch.Tensor) -> torch.Tensor:
         reach = (d.abs() * found[:, fi]).amax(-1)
         fingers.append(((reach - torch.pi / 4) / (torch.pi / 2)).clamp(0, 1))
     thumb = found[:, _GROUP_IDX["thumb"]].any(-1).float()
-    return pf.any(-1) * torch.stack(fingers, -1).mean(-1) * _closure(phi, found) * (0.5 + 0.5 * thumb)
+    return pf.any(-1) * face * torch.stack(fingers, -1).mean(-1) * _closure(phi, found) * (0.5 + 0.5 * thumb)
 
 
 def _rim_grip(env) -> torch.Tensor:

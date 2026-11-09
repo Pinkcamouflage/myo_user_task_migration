@@ -43,15 +43,22 @@ def hand(pts):
     for b, a in pts.items():
         ph[0, _HAND.index(b)], f[0, _HAND.index(b)] = d(torch.tensor(float(a))), True
     return _power_grip(ph, f)
-good = {"thirdmc": 0, "fourthmc": 10, **{f"distph{k}": 160 for k in (2, 3, 4, 5)},
-        **{f"proxph{k}": 70 for k in (2, 3, 4, 5)}, "distal_thumb": -90}
+good = {"thirdmc": 90, "fourthmc": 100, **{f"distph{k}": 250 for k in (2, 3, 4, 5)},
+        **{f"proxph{k}": 160 for k in (2, 3, 4, 5)}, "distal_thumb": 0}   # palm on the driver face
 assert torch.allclose(hand(good), torch.ones(1)), hand(good)
 assert torch.allclose(hand({k: v for k, v in good.items() if k != "distal_thumb"}), torch.full((1,), 0.5 * 160 / 180))   # 200 deg gap
 scissor = {"distph5": -150, "midph5": -130, "midph4": -20, "midph3": 37, "midph2": 39}
 assert hand(scissor).item() == 0.0
+hook = {"fifthmc": -23, "firstmc": -16, "midph3": -127, "midph2": -117, "midph4": -113, "distph4": -115,
+        "distph2": -100, "distph3": -100, "distph5": -172}   # seen at model_12250: hand behind the rim
+assert hand(hook).item() < 0.3, hand(hook)
 
 env = ManagerBasedRlEnv(load_env_cfg("MyoUser"), device="cuda:0")
 obs, _ = env.reset()
+_g = _geo(env); _m = env.sim.mj_model
+_eye = env.sim.data.xpos[0, next(b for b in range(_m.nbody) if _m.body(b).name.endswith("fixed-eye"))]
+_ctr = env.scene[_g["site_cfg"].name].data.site_pos_w[0, _g["site_cfg"].site_ids[0]]
+assert float((_eye - _ctr) @ torch.tensor(_g["rim_axis"], device=_eye.device)) > 0, "rim_axis must point to the driver"
 print({k: tuple(v.shape) for k, v in obs.items()})
 assert obs["condition"].shape[-1] == len(LIMBS) * SLOT
 cmd = _state(env)["cmd"]
@@ -119,7 +126,7 @@ assert torch.equal(mt[both, 0], mt[both, 1]) and (mt[both, 0] <= g[both][:, :2].
 geo = _geo(env)
 tp = _target_points(env, _effectors(env, geo["asset_cfg"]), geo["site_cfg"], geo["rim_axis"], geo["rim_radius"], geo["rim_side"])
 centre = env.scene["driver"].data.site_pos_w[:, geo["site_cfg"].site_ids[0]]
-lat = (tp[:, LIMBS.index("left_hand")] - tp[:, LIMBS.index("right_hand")]).norm(dim=-1)
+lat = (tp[both, LIMBS.index("left_hand")] - tp[both, LIMBS.index("right_hand")]).norm(dim=-1)
 assert torch.allclose(lat, torch.full_like(lat, 2 * geo["rim_radius"]), atol=1e-4), lat   # 9 and 3 o'clock: opposite
 fw = _state(env)["fmax_w"]                 # effort weights: one per actuated tendon, median 1
 assert (fw > 0).sum() == env.action_manager.total_action_dim and abs(float(fw[fw > 0].median()) - 1) < 0.05, fw
