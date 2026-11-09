@@ -176,10 +176,17 @@ def grip_points(parts):
 def rim_capsules(centre, axis, rim, n=16):
     """Steering wheel rim as a ring of capsules (a mesh hull would be a solid disc)."""
     d = rim - centre
-    d -= np.outer(d @ axis, axis)
+    h = d @ axis
+    d -= np.outer(h, axis)
     r = np.linalg.norm(d, axis=1)
-    r_out, r_in = np.percentile(r, 99), np.percentile(r, 60)
-    tube = min(0.02, (r_out - r_in) / 2)
+    r_out = np.percentile(r, 99)
+    # tube radius = half the leather's thickness along the column axis, median over 36
+    # sectors (the rim is not quite planar; the radial spread also holds the spoke roots and
+    # gave a 2.4 cm tube inside the ~3.2 cm visual rim)
+    u0 = np.cross(axis, [0, 0, 1.0]); u0 /= np.linalg.norm(u0)
+    sector = ((np.arctan2(d @ np.cross(axis, u0), d @ u0) + np.pi) / (2 * np.pi) * 36).astype(int) % 36
+    thick = [np.ptp(h[sector == k]) for k in range(36) if (sector == k).sum() > 10]
+    tube = min(0.02, float(np.median(thick)) / 2)
     rc = r_out - tube
     u = np.cross(axis, [0, 0, 1.0]); u /= np.linalg.norm(u)
     w = np.cross(axis, u)

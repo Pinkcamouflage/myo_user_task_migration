@@ -241,11 +241,32 @@ def _closure(phi: torch.Tensor, found: torch.Tensor) -> torch.Tensor:
     return ((2 * torch.pi - gap) / torch.pi).clamp(0, 1)
 
 
+_GROUP_IDX = {k: [_HAND.index(b) for b in v] for k, v in _GRASP_GROUPS.items()}   # in a hand's body slice
+
+
+def _power_grip(phi: torch.Tensor, found: torch.Tensor) -> torch.Tensor:
+    """[B] power grip of one hand around the tube from contact angles phi / found [B, 16]
+    (_HAND order): the palm touches, each finger reaches round to the far side of the tube
+    (largest angle from the palm 45 deg -> 0, >= 135 deg -> 1, mean over fingers 2-5), the
+    contacts surround the tube (_closure), and the thumb on the rim adds the other half.
+    Pinching the rim between fingers (no palm) scores 0."""
+    pi = _GROUP_IDX["palm"]
+    pf = found[:, pi]
+    palm = torch.atan2((torch.sin(phi[:, pi]) * pf).sum(-1), (torch.cos(phi[:, pi]) * pf).sum(-1))
+    fingers = []
+    for k in (2, 3, 4, 5):
+        fi = _GROUP_IDX[f"finger{k}"]
+        d = torch.remainder(phi[:, fi] - palm[:, None] + torch.pi, 2 * torch.pi) - torch.pi
+        reach = (d.abs() * found[:, fi]).amax(-1)
+        fingers.append(((reach - torch.pi / 4) / (torch.pi / 2)).clamp(0, 1))
+    thumb = found[:, _GROUP_IDX["thumb"]].any(-1).float()
+    return pf.any(-1) * torch.stack(fingers, -1).mean(-1) * _closure(phi, found) * (0.5 + 0.5 * thumb)
+
+
 def _rim_grip(env) -> torch.Tensor:
-    """[B, L] steering grip quality per hand (feet 0): form closure x own half of the wheel.
-    Form closure: the hand's contact points, projected into the rim's cross-section (plane of
-    the wheel axis and the radial direction), surround the tube. Score 1 when the largest
-    angular gap between them is <= 180 deg, falling linearly to 0 for a single point.
+    """[B, L] steering grip quality per hand (feet 0): _power_grip x own half of the wheel.
+    Contact points are projected into the rim's cross-section (plane of the wheel axis and the
+    radial direction) and measured as angles around the tube.
     Own half: left hand on the 9 o'clock half, right hand on the 3 o'clock half."""
     g, st = _geo(env), _state(env)
     _segment_contacts(env)                                    # resolves primary_idx
@@ -265,7 +286,7 @@ def _rim_grip(env) -> torch.Tensor:
     for L, limb in enumerate(LIMBS):
         n_b = len(LIMB_BODIES[limb])
         if limb.endswith("hand"):
-            wrap = _closure(phi[:, i:i + n_b], found[:, i:i + n_b])
+            wrap = _power_grip(phi[:, i:i + n_b], found[:, i:i + n_b])
             sign = 1.0 if limb == "left_hand" else -1.0
             own = (((eff[:, L] - centre[:, 0]) * side).sum(-1) * sign > 0).float()
             out[:, L] = wrap * own

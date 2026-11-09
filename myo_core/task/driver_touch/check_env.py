@@ -18,7 +18,7 @@ from mjlab.tasks.registry import load_env_cfg, load_rl_cfg
 from myo_core import myo_mjlab_register
 from myo_core.rl import FiLMModel
 from myo_core.task.driver_touch.driver_touch_task_component import (
-    ELEMENTS, LIMBS, MOVE, SLOT, _closure, _control_error, _move_touch, _rim_grip, _target_points, _geo, _effectors, _limb_scores, _palm_touch, _state, move_progress, resample_value, sample_values)
+    ELEMENTS, LIMBS, MOVE, SLOT, _closure, _power_grip, _control_error, _move_touch, _rim_grip, _target_points, _geo, _effectors, _limb_scores, _palm_touch, _state, move_progress, resample_value, sample_values)
 
 root = Path(__file__).resolve().parents[3]
 with initialize_config_dir(version_base=None, config_dir=str(root / "myo_config"), job_name="check"):
@@ -35,6 +35,20 @@ phi = d(torch.tensor([[0., 120, 240, 0], [0, 10, 0, 0], [30, 0, 0, 0], [0, 180, 
 f = torch.tensor([[1, 1, 1, 0], [1, 1, 0, 0], [1, 0, 0, 0], [1, 1, 0, 0], [1, 1, 1, 0]], dtype=torch.bool)
 c = _closure(phi, f)
 assert torch.allclose(c, torch.tensor([1.0, 10 / 180, 0.0, 1.0, 1.0])), c
+
+# power grip: palm at 0 deg, fingers round to 160 deg, thumb at -90 -> 1; scissor pinch -> 0
+from myo_core.task.driver_touch.driver_touch_task_component import _HAND
+def hand(pts):
+    ph, f = torch.zeros(1, len(_HAND)), torch.zeros(1, len(_HAND), dtype=torch.bool)
+    for b, a in pts.items():
+        ph[0, _HAND.index(b)], f[0, _HAND.index(b)] = d(torch.tensor(float(a))), True
+    return _power_grip(ph, f)
+good = {"thirdmc": 0, "fourthmc": 10, **{f"distph{k}": 160 for k in (2, 3, 4, 5)},
+        **{f"proxph{k}": 70 for k in (2, 3, 4, 5)}, "distal_thumb": -90}
+assert torch.allclose(hand(good), torch.ones(1)), hand(good)
+assert torch.allclose(hand({k: v for k, v in good.items() if k != "distal_thumb"}), torch.full((1,), 0.5 * 160 / 180))   # 200 deg gap
+scissor = {"distph5": -150, "midph5": -130, "midph4": -20, "midph3": 37, "midph2": 39}
+assert hand(scissor).item() == 0.0
 
 env = ManagerBasedRlEnv(load_env_cfg("MyoUser"), device="cuda:0")
 obs, _ = env.reset()

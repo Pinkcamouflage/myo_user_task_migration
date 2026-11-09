@@ -18,23 +18,23 @@
     <joint name="steering" type="hinge" axis="-0.9368 -0.0000 0.3499" range="-4.7 4.7" damping="0.05" armature="0.01" frictionloss="3.0"/>
     <geom name="steering_wheel" type="mesh" mesh="car_steering_wheel" contype="0" conaffinity="0" rgba="0.08 0.08 0.08 1"/>
     <site name="steering_wheel" size="0.01" rgba="1 0 0 1"/>
-    <site name="steering_rim" type="cylinder" size="0.1777 0.001" zaxis="-0.9368 -0.0000 0.3499" group="4" rgba="0 1 0 0.3"/>
-    <geom name="steering_rim0" type="capsule" fromto="-0.0000 0.1777 0.0000 -0.0238 0.1641 -0.0637" size="0.0118" rgba="0.2 0.2 0.2 0.5" contype="0" conaffinity="1" condim="3" group="4"/>
-    <geom name="steering_rim1" type="capsule" fromto="-0.0238 0.1641 -0.0637 -0.0440 0.1256 -0.1177" size="0.0118" rgba="0.2 0.2 0.2 0.5" contype="0" conaffinity="1" condim="3" group="4"/>
-    <geom name="steering_rim2" type="capsule" fromto="-0.0440 0.1256 -0.1177 -0.0574 0.0680 -0.1538" size="0.0118" rgba="0.2 0.2 0.2 0.5" contype="0" conaffinity="1" condim="3" group="4"/>
-    <geom name="steering_rim3" type="capsule" fromto="-0.0574 0.0680 -0.1538 -0.0622 -0.0000 -0.1664" size="0.0118" rgba="0.2 0.2 0.2 0.5" contype="0" conaffinity="1" condim="3" group="4"/>
-    <geom name="steering_rim4" type="capsule" fromto="-0.0622 -0.0000 -0.1664 -0.0574 -0.0680 -0.1538" size="0.0118" rgba="0.2 0.2 0.2 0.5" contype="0" conaffinity="1" condim="3" group="4"/>
-    <geom name="steering_rim5" type="capsule" fromto="-0.0574 -0.0680 -0.1538 -0.0440 -0.1256 -0.1177" size="0.0118" rgba="0.2 0.2 0.2 0.5" contype="0" conaffinity="1" condim="3" group="4"/>
-    <geom name="steering_rim6" type="capsule" fromto="-0.0440 -0.1256 -0.1177 -0.0238 -0.1641 -0.0637" size="0.0118" rgba="0.2 0.2 0.2 0.5" contype="0" conaffinity="1" condim="3" group="4"/>
-    <geom name="steering_rim7" type="capsule" fromto="-0.0238 -0.1641 -0.0637 0.0000 -0.1777 -0.0000" size="0.0118" rgba="0.2 0.2 0.2 0.5" contype="0" conaffinity="1" condim="3" group="4"/>
-    <geom name="steering_rim8" type="capsule" fromto="0.0000 -0.1777 -0.0000 0.0238 -0.1641 0.0637" size="0.0118" rgba="0.2 0.2 0.2 0.5" contype="0" conaffinity="1" condim="3" group="4"/>
-    <geom name="steering_rim9" type="capsule" fromto="0.0238 -0.1641 0.0637 0.0440 -0.1256 0.1177" size="0.0118" rgba="0.2 0.2 0.2 0.5" contype="0" conaffinity="1" condim="3" group="4"/>
-    <geom name="steering_rim10" type="capsule" fromto="0.0440 -0.1256 0.1177 0.0574 -0.0680 0.1538" size="0.0118" rgba="0.2 0.2 0.2 0.5" contype="0" conaffinity="1" condim="3" group="4"/>
-    <geom name="steering_rim11" type="capsule" fromto="0.0574 -0.0680 0.1538 0.0622 0.0000 0.1664" size="0.0118" rgba="0.2 0.2 0.2 0.5" contype="0" conaffinity="1" condim="3" group="4"/>
-    <geom name="steering_rim12" type="capsule" fromto="0.0622 0.0000 0.1664 0.0574 0.0680 0.1538" size="0.0118" rgba="0.2 0.2 0.2 0.5" contype="0" conaffinity="1" condim="3" group="4"/>
-    <geom name="steering_rim13" type="capsule" fromto="0.0574 0.0680 0.1538 0.0440 0.1256 0.1177" size="0.0118" rgba="0.2 0.2 0.2 0.5" contype="0" conaffinity="1" condim="3" group="4"/>
-    <geom name="steering_rim14" type="capsule" fromto="0.0440 0.1256 0.1177 0.0238 0.1641 0.0637" size="0.0118" rgba="0.2 0.2 0.2 0.5" contype="0" conaffinity="1" condim="3" group="4"/>
-    <geom name="steering_rim15" type="capsule" fromto="0.0238 0.1641 0.0637 -0.0000 0.1777 0.0000" size="0.0118" rgba="0.2 0.2 0.2 0.5" contype="0" conaffinity="1" condim="3" group="4"/>
+    <site name="steering_rim" type="cylinder" size="0.1732 0.001" zaxis="-0.9368 -0.0000 0.3499" group="4" rgba="0 1 0 0.3"/>
+    <geom name="steering_rim0" type="capsule" fromto="-0.0000 0.1732 0.0000 -0.0232 0.1600 -0.0621" size="0.0163" rgba="0.2 0.2 0.2 0.5" contype="0" conaffinity="1" condim="3" group="4"/>
+    <geom name="steering_rim1" type="capsule" fromto="-0.0232 0.1600 -0.0621 -0.0429 0.1225 -0.1147" size="0.0163" rgba="0.2 0.2 0.2 0.5" contype="0" conaffinity="1" condim="3" group="4"/>
+    <geom name="steering_rim2" type="capsule" fromto="-0.0429 0.1225 -0.1147 -0.0560 0.0663 -0.1499" size="0.0163" rgba="0.2 0.2 0.2 0.5" contype="0" conaffinity="1" condim="3" group="4"/>
+    <geom name="steering_rim3" type="capsule" fromto="-0.0560 0.0663 -0.1499 -0.0606 -0.0000 -0.1623" size="0.0163" rgba="0.2 0.2 0.2 0.5" contype="0" conaffinity="1" condim="3" group="4"/>
+    <geom name="steering_rim4" type="capsule" fromto="-0.0606 -0.0000 -0.1623 -0.0560 -0.0663 -0.1499" size="0.0163" rgba="0.2 0.2 0.2 0.5" contype="0" conaffinity="1" condim="3" group="4"/>
+    <geom name="steering_rim5" type="capsule" fromto="-0.0560 -0.0663 -0.1499 -0.0429 -0.1225 -0.1147" size="0.0163" rgba="0.2 0.2 0.2 0.5" contype="0" conaffinity="1" condim="3" group="4"/>
+    <geom name="steering_rim6" type="capsule" fromto="-0.0429 -0.1225 -0.1147 -0.0232 -0.1600 -0.0621" size="0.0163" rgba="0.2 0.2 0.2 0.5" contype="0" conaffinity="1" condim="3" group="4"/>
+    <geom name="steering_rim7" type="capsule" fromto="-0.0232 -0.1600 -0.0621 0.0000 -0.1732 -0.0000" size="0.0163" rgba="0.2 0.2 0.2 0.5" contype="0" conaffinity="1" condim="3" group="4"/>
+    <geom name="steering_rim8" type="capsule" fromto="0.0000 -0.1732 -0.0000 0.0232 -0.1600 0.0621" size="0.0163" rgba="0.2 0.2 0.2 0.5" contype="0" conaffinity="1" condim="3" group="4"/>
+    <geom name="steering_rim9" type="capsule" fromto="0.0232 -0.1600 0.0621 0.0429 -0.1225 0.1147" size="0.0163" rgba="0.2 0.2 0.2 0.5" contype="0" conaffinity="1" condim="3" group="4"/>
+    <geom name="steering_rim10" type="capsule" fromto="0.0429 -0.1225 0.1147 0.0560 -0.0663 0.1499" size="0.0163" rgba="0.2 0.2 0.2 0.5" contype="0" conaffinity="1" condim="3" group="4"/>
+    <geom name="steering_rim11" type="capsule" fromto="0.0560 -0.0663 0.1499 0.0606 0.0000 0.1623" size="0.0163" rgba="0.2 0.2 0.2 0.5" contype="0" conaffinity="1" condim="3" group="4"/>
+    <geom name="steering_rim12" type="capsule" fromto="0.0606 0.0000 0.1623 0.0560 0.0663 0.1499" size="0.0163" rgba="0.2 0.2 0.2 0.5" contype="0" conaffinity="1" condim="3" group="4"/>
+    <geom name="steering_rim13" type="capsule" fromto="0.0560 0.0663 0.1499 0.0429 0.1225 0.1147" size="0.0163" rgba="0.2 0.2 0.2 0.5" contype="0" conaffinity="1" condim="3" group="4"/>
+    <geom name="steering_rim14" type="capsule" fromto="0.0429 0.1225 0.1147 0.0232 0.1600 0.0621" size="0.0163" rgba="0.2 0.2 0.2 0.5" contype="0" conaffinity="1" condim="3" group="4"/>
+    <geom name="steering_rim15" type="capsule" fromto="0.0232 0.1600 0.0621 -0.0000 0.1732 0.0000" size="0.0163" rgba="0.2 0.2 0.2 0.5" contype="0" conaffinity="1" condim="3" group="4"/>
   </body>
   <body name="clutch_pedal" pos="0.8959 0.5954 0.6974">
     <inertial pos="0 0 0" mass="0.5" diaginertia="0.003 0.003 0.001"/>
