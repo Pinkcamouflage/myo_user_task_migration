@@ -52,6 +52,10 @@ assert hand(scissor).item() == 0.0
 hook = {"fifthmc": -23, "firstmc": -16, "midph3": -127, "midph2": -117, "midph4": -113, "distph4": -115,
         "distph2": -100, "distph3": -100, "distph5": -172}   # seen at model_12250: hand behind the rim
 assert hand(hook).item() < 0.3, hand(hook)
+straddle = {"secondmc": 161, "thirdmc": 170, "fourthmc": -14, "fifthmc": -5, "proxph3": -126, "proxph2": -117,
+            "proxph4": -74, "midph3": -55, "distph3": -13, "distph4": 7, "proxph5": -26, "distal_thumb": -111,
+            "proximal_thumb": 176}   # seen at model_12675: palm on both edges, nothing on the driver face
+assert hand(straddle).item() < 0.3, hand(straddle)
 
 env = ManagerBasedRlEnv(load_env_cfg("MyoUser"), device="cuda:0")
 obs, _ = env.reset()

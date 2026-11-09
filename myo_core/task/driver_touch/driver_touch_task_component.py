@@ -249,15 +249,17 @@ def _power_grip(phi: torch.Tensor, found: torch.Tensor) -> torch.Tensor:
     (_HAND order): the palm touches, each finger reaches round to the far side of the tube
     (largest angle from the palm 45 deg -> 0, >= 135 deg -> 1, mean over fingers 2-5), the
     contacts surround the tube (_closure), and the thumb on the rim adds the other half.
-    The palm must face the driver (phi +90 deg = driver-side face of the tube, rim_axis points
-    to the driver): 1 within 45 deg, falling linearly to 0 at the back face. Without it a hand
-    hooked round the outer edge from behind (palm outside, fingers on the back) scored high.
+    The palm must lie on the driver-side face (phi +90 deg, rim_axis points to the driver), scored
+    per palm contact (1 within 30 deg, 0 from 90 deg) and averaged, and finger reach is measured
+    from that face, i.e. fingers must get round to the back. A circular mean of the palm angle
+    was fooled by a palm touching the inner and the outer edge at once; without the face check a
+    hand hooked round the outer edge from behind scored high.
     Pinching the rim between fingers (no palm) scores 0."""
     pi = _GROUP_IDX["palm"]
     pf = found[:, pi]
-    palm = torch.atan2((torch.sin(phi[:, pi]) * pf).sum(-1), (torch.cos(phi[:, pi]) * pf).sum(-1))
-    off = (torch.remainder(palm - torch.pi / 2 + torch.pi, 2 * torch.pi) - torch.pi).abs()
-    face = ((torch.pi - off) / (0.75 * torch.pi)).clamp(0, 1)
+    off = (torch.remainder(phi[:, pi] - torch.pi / 2 + torch.pi, 2 * torch.pi) - torch.pi).abs()
+    face = ((((torch.pi / 2 - off) / (torch.pi / 3)).clamp(0, 1) * pf).sum(-1) / pf.sum(-1).clamp_min(1))
+    palm = torch.full_like(face, torch.pi / 2)
     fingers = []
     for k in (2, 3, 4, 5):
         fi = _GROUP_IDX[f"finger{k}"]
