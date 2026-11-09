@@ -121,6 +121,8 @@ tp = _target_points(env, _effectors(env, geo["asset_cfg"]), geo["site_cfg"], geo
 centre = env.scene["driver"].data.site_pos_w[:, geo["site_cfg"].site_ids[0]]
 lat = (tp[:, LIMBS.index("left_hand")] - tp[:, LIMBS.index("right_hand")]).norm(dim=-1)
 assert torch.allclose(lat, torch.full_like(lat, 2 * geo["rim_radius"]), atol=1e-4), lat   # 9 and 3 o'clock: opposite
+fw = _state(env)["fmax_w"]                 # effort weights: one per actuated tendon, median 1
+assert (fw > 0).sum() == env.action_manager.total_action_dim and abs(float(fw[fw > 0].median()) - 1) < 0.05, fw
 terms = {n: float(env.reward_manager._step_reward[:, i].mean()) for i, n in enumerate(env.reward_manager.active_terms)}
 print("reward terms (mean, last step):", {k: round(v, 4) for k, v in terms.items()})
 

@@ -54,10 +54,13 @@ class DriverTouchTaskConfig(TaskConfig):
         "move": 2.0,         # mean over "move" limbs: exp(-err/move_sigma) while touching the element
         "move_coarse": 1.0,  # same with move_coarse_sigma (move alone stalled at ~23 deg steering error)
         "move_progress": 20.0,  # error reduction per s (x dt: telescopes to 20 x total reduction)
-        "effort": -0.002,    # sum of squared muscle excitations
+        "effort": -0.002,    # sum of squared muscle excitations x max force / median, x adaptive scale
         "wrap": 2.0,         # hands on the wheel: power grip (_power_grip) on their own half (9 / 3 o'clock)
         "elbow_extension": -4.0,  # rad of elbow flexion missing to elbow_min_flex (straight, locked arm)
     })
+    # effort scale: (start, lo, hi, rate, target, every): grows by rate while the move reward
+    # EMA (tracking x grip, 0..1) is above target, else shrinks; updated every `every` env steps
+    effort_adapt: tuple[float, float, float, float, float, int] = (0.25, 0.1, 10.0, 0.02, 0.4, 50)
     elbow_min_flex: float = 0.35           # rad (20 deg); a locked elbow costs no muscle effort
     penalize_idle_contacts: bool = False   # also penalise "none" limbs touching controls
 

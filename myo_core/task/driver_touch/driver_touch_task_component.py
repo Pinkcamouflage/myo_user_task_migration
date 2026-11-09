@@ -480,8 +480,34 @@ def nonfinite_obs(env, asset_cfg: SceneEntityCfg) -> torch.Tensor:
     return ~torch.stack([torch.isfinite(t).all(-1) for t in terms], -1).all(-1)
 
 
-def effort(env, asset_cfg: SceneEntityCfg) -> torch.Tensor:
-    return env.scene[asset_cfg.name].data.tendon_effort_target.square().sum(-1)
+def effort(env, asset_cfg: SceneEntityCfg, fmax: dict, adapt: tuple) -> torch.Tensor:
+    """Sum of squared excitations weighted by max isometric force / median (an arm muscle costs
+    more than a finger flexor), times an adaptive scale: every `every` steps the scale grows
+    by `rate` while the steering quality (EMA of the unweighted move reward = tracking x grip)
+    is above `target` and shrinks otherwise, within [lo, hi]: effort is squeezed only as far
+    as the task allows. adapt = (start, lo, hi, rate, target, every)."""
+    st = _state(env)
+    data = env.scene[asset_cfg.name].data
+    if "fmax_w" not in st:
+        names = env.scene[asset_cfg.name].tendon_names
+        st["fmax_w"] = torch.tensor([fmax.get(n.split("/")[-1], 0.0) for n in names], device=env.device)
+    start, lo, hi, rate, target, every = adapt
+    scale = st.setdefault("effort_scale", start)
+    if env.common_step_counter % every == 0 and env.reward_manager is not None:
+        p = env.reward_manager.get_term_cfg("move").params
+        q = float(move_reward(env, **p).mean()) if _move_mask(env).any() else None
+        if q is not None:
+            st["move_q"] = 0.9 * st.get("move_q", q) + 0.1 * q
+            st["effort_scale"] = min(hi, max(lo, scale * (1 + rate if st["move_q"] > target else 1 - rate)))
+    return scale * (data.tendon_effort_target.square() * st["fmax_w"]).sum(-1)
+
+
+def effort_scale(env) -> torch.Tensor:
+    return torch.full((env.num_envs,), float(_state(env).get("effort_scale", 0.0)), device=env.device)
+
+
+def move_quality(env) -> torch.Tensor:
+    return torch.full((env.num_envs,), float(_state(env).get("move_q", 0.0)), device=env.device)
 
 
 @myo_register_task("driver_touch")
@@ -502,6 +528,10 @@ class DriverTouchTaskComponent(myo.MyoComponent):
         self.key_ind = [float(key[model.joint(j).qposadr[0]]) for j in self.body_joints]
         self.muscle_tendons = [model.tendon(model.actuator_trnid[i, 0]).name for i in range(model.nu)
                                if model.actuator_trntype[i] == mujoco.mjtTrn.mjTRN_TENDON]
+        f = {model.tendon(model.actuator_trnid[i, 0]).name: float(model.actuator_gainprm[i, 2])
+             for i in range(model.nu) if model.actuator_trntype[i] == mujoco.mjtTrn.mjTRN_TENDON}
+        med = float(np.median(list(f.values())))
+        self.fmax_w = {k: v / med for k, v in f.items()}        # max isometric force / median
         data = mujoco.MjData(model)
         mujoco.mj_forward(model, data)
         self.rim_axis = data.site("steering_rim").xmat.reshape(3, 3)[:, 2].tolist()
@@ -581,6 +611,7 @@ class DriverTouchTaskComponent(myo.MyoComponent):
         cfg.actions["muscles"] = myo.MyoMuscleActivationActionCfg(entity_name=ENTITY, actuator_names=self.muscle_tendons)
 
         w = c.reward_weights
+        eff_p = {"asset_cfg": body, "fmax": self.fmax_w, "adapt": tuple(c.effort_adapt)}
         cfg.rewards.update({
             "reach": RewardTermCfg(func=reach_reward, params={**geo, "sigma": c.reach_sigma}, weight=w.get("reach", 0.0)),
             "reach_coarse": RewardTermCfg(func=reach_reward, params={**geo, "sigma": c.reach_coarse_sigma},
@@ -593,7 +624,7 @@ class DriverTouchTaskComponent(myo.MyoComponent):
             "move_coarse": RewardTermCfg(func=move_reward, params={**ctl, "sigma": c.move_coarse_sigma},
                                          weight=w.get("move_coarse", 0.0)),
             "move_progress": RewardTermCfg(func=move_progress, params=ctl, weight=w.get("move_progress", 0.0)),
-            "effort": RewardTermCfg(func=effort, params={"asset_cfg": body}, weight=w.get("effort", 0.0)),
+            "effort": RewardTermCfg(func=effort, params=eff_p, weight=w.get("effort", 0.0)),
             "wrap": RewardTermCfg(func=wrap_reward, weight=w.get("wrap", 0.0)),
             "elbow_extension": RewardTermCfg(func=elbow_extension, params=elbow, weight=w.get("elbow_extension", 0.0)),
         })
@@ -628,6 +659,8 @@ class DriverTouchTaskComponent(myo.MyoComponent):
             "grasp": MetricsTermCfg(func=grasp_reward),
             "wrap": MetricsTermCfg(func=wrap_reward),
             "elbow_extension": MetricsTermCfg(func=elbow_extension, params=elbow),
+            "effort_scale": MetricsTermCfg(func=effort_scale),
+            "move_quality": MetricsTermCfg(func=move_quality),
             "move": MetricsTermCfg(func=move_reward, params={**ctl, "sigma": c.move_sigma}),
             "move_error": MetricsTermCfg(func=move_error, params=ctl),
             "move_frac": MetricsTermCfg(func=lambda env, mc: torch.full(
