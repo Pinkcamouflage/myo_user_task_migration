@@ -276,6 +276,14 @@ def _power_grip(phi: torch.Tensor, found: torch.Tensor) -> torch.Tensor:
     return pf.any(-1) * face * torch.stack(fingers, -1).mean(-1) * _closure(phi, found) * (0.5 + 0.5 * thumb)
 
 
+def _outside(phi_k: torch.Tensor) -> torch.Tensor:
+    """Knuckles (effector point) at angle phi_k round the tube: 1 outside the rim (-45..45 deg),
+    linearly 0 at +-105 deg (over the front / behind). Contact angles alone cannot tell a hand that
+    wraps the rim from outside from one lying on the front with the fingers through the wheel."""
+    off = (torch.remainder(phi_k + torch.pi, 2 * torch.pi) - torch.pi).abs()
+    return ((torch.deg2rad(torch.tensor(105.0)) - off) / (torch.pi / 3)).clamp(0, 1)
+
+
 def _rim_grip(env) -> torch.Tensor:
     """[B, L] steering grip quality per hand (feet 0): _power_grip x own half of the wheel.
     Contact points are projected into the rim's cross-section (plane of the wheel axis and the
@@ -295,6 +303,9 @@ def _rim_grip(env) -> torch.Tensor:
     side = _rim_side(env, g["site_cfg"], g["rim_side"])
     eff = _effectors(env, g["asset_cfg"])
     out = torch.zeros(env.num_envs, len(LIMBS), device=env.device)
+    rel_k = eff - centre
+    h_k = rel_k @ axis
+    phi_k = torch.atan2(h_k, (rel_k - h_k[..., None] * axis).norm(dim=-1) - g["rim_radius"])   # knuckles round the tube
     i = 0
     for L, limb in enumerate(LIMBS):
         n_b = len(LIMB_BODIES[limb])
@@ -302,7 +313,7 @@ def _rim_grip(env) -> torch.Tensor:
             wrap = _power_grip(phi[:, i:i + n_b], found[:, i:i + n_b])
             sign = 1.0 if limb == "left_hand" else -1.0
             own = (((eff[:, L] - centre[:, 0]) * side).sum(-1) * sign > 0).float()
-            out[:, L] = wrap * own
+            out[:, L] = wrap * own * _outside(phi_k[:, L])
         i += n_b
     return out
 

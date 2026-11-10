@@ -59,6 +59,8 @@ through = {"fourthmc": -47, "fifthmc": -30, "thirdmc": 127, "secondmc": 146, "mi
 assert hand(through) < 0.25, hand(through)
 print("grips: hook", round(hand(hook), 2), "hook+thumb", round(hand({**hook, "distal_thumb": 150}), 2), "through", round(hand(through), 2))
 
+from myo_core.task.driver_touch.driver_touch_task_component import _outside
+assert torch.allclose(_outside(d(torch.tensor([0., 60, 90, 120, 170, -30]))), torch.tensor([1, 0.75, 0.25, 0, 0, 1.]), atol=1e-5)
 env = ManagerBasedRlEnv(load_env_cfg("MyoUser"), device="cuda:0")
 obs, _ = env.reset()
 _g = _geo(env); _m = env.sim.mj_model
