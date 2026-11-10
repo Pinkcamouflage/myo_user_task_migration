@@ -68,22 +68,23 @@ def latest_checkpoint(run_dir: Path) -> Path:
 
 def run_stage(st: Stage, init: Path, budget_s: float, it_s: float, summary) -> tuple[Path, float, bool]:
     exp = ROOT / "logs" / "rsl_rl" / f"driver_{st.name}"
-    ckpt = torch.load(init, map_location="cpu", weights_only=False)
-    it0 = ckpt["iter"]
-    if "distribution.std_param" in ckpt["actor_state_dict"]:
+    for old in (exp / "init").glob("model_*.pt"):     # the trainer loads the highest iteration in init/
+        old.unlink()
+    if init is not None:                              # None: fresh policy (--init none)
+        ckpt = torch.load(init, map_location="cpu", weights_only=False)
+        it0, gaussian = ckpt["iter"], "distribution.std_param" in ckpt["actor_state_dict"]
         del ckpt
         (exp / "init").mkdir(parents=True, exist_ok=True)
-        gaussian_to_beta_checkpoint(str(init), str(exp / "init" / f"model_{it0}.pt"))
-    else:
-        del ckpt
-        (exp / "init").mkdir(parents=True, exist_ok=True)
-        shutil.copy(init, exp / "init" / f"model_{it0}.pt")
+        if gaussian:
+            gaussian_to_beta_checkpoint(str(init), str(exp / "init" / f"model_{it0}.pt"))
+        else:
+            shutil.copy(init, exp / "init" / f"model_{it0}.pt")
     max_iters = max(SAVE_EVERY, int(budget_s / it_s))
     cmd = [str(ROOT / ".venv/Scripts/myo_train.exe"), "task=driver_touch", *st.overrides,
            f"rl.max_iterations={max_iters}", f"rl.save_interval={SAVE_EVERY}", "wandb.enabled=false",
            f"wandb.name=driver_{st.name}", "--", "--agent.logger", "tensorboard",
-           "--agent.resume", "True", "--agent.load-run", "init"]
-    print(f"[stages] {st.name}: from {init.name}, budget {budget_s / 3600:.1f} h = max {max_iters} it", flush=True)
+           *(["--agent.resume", "True", "--agent.load-run", "init"] if init is not None else [])]
+    print(f"[stages] {st.name}: from {init.name if init else 'scratch'}, budget {budget_s / 3600:.1f} h = max {max_iters} it", flush=True)
     t0, hist, cur, run_dir, stop_at, reason, killed = time.time(), [], {}, None, None, "budget", False
     with open(ROOT / "logs" / f"stages_{st.name}.log", "w", encoding="utf-8") as log:
         p = subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
@@ -134,7 +135,7 @@ def main() -> None:
     deadline = datetime.strptime(args.deadline, "%Y-%m-%d %H:%M").timestamp()
     names = [s.name for s in STAGES]
     stages = STAGES[names.index(args.first):names.index(args.last) + 1]
-    init, it_s = Path(args.init).resolve(), 14.0
+    init, it_s = (Path(args.init).resolve() if args.init != "none" else None), 14.0
     with open(ROOT / "logs" / "stages_summary.txt", "a", encoding="utf-8") as summary:
         summary.write(f"--- start {datetime.now():%Y-%m-%d %H:%M}, deadline {args.deadline}\n")
         for i, st in enumerate(stages):
