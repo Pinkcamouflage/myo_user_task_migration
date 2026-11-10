@@ -467,6 +467,15 @@ def elbow_extension(env, asset_cfg: SceneEntityCfg, min_flex: float) -> torch.Te
     return (min_flex - q).clamp_min(0).sum(-1)
 
 
+def grip_force(env, free: float) -> torch.Tensor:
+    """Sum over both hands of contact force (N, sum over the hand's bones, any partner) above
+    `free`, capped at 300 N per hand: no crushing the wheel."""
+    _segment_contacts(env)                                    # resolves primary_idx
+    f = env.scene["touch_any"].data.force[:, _state(env)["primary_idx"]].norm(dim=-1)
+    n = len(_HAND)                                            # PRIMARY starts with the two hands
+    return (f[:, :2 * n].reshape(-1, 2, n).sum(-1) - free).clamp(0, 300).sum(-1)
+
+
 def _move_mask(env) -> torch.Tensor:
     st = _state(env)
     return ((st["cmd"] > 0) & (st["mode"] == MOVE)).float()
@@ -667,6 +676,7 @@ class DriverTouchTaskComponent(myo.MyoComponent):
             "effort": RewardTermCfg(func=effort, params=eff_p, weight=w.get("effort", 0.0)),
             "wrap": RewardTermCfg(func=wrap_reward, weight=w.get("wrap", 0.0)),
             "elbow_extension": RewardTermCfg(func=elbow_extension, params=elbow, weight=w.get("elbow_extension", 0.0)),
+            "grip_force": RewardTermCfg(func=grip_force, params={"free": c.grip_force_free}, weight=w.get("grip_force", 0.0)),
         })
         unknown = set(w) - set(cfg.rewards)
         if unknown:
@@ -700,6 +710,7 @@ class DriverTouchTaskComponent(myo.MyoComponent):
             "grasp": MetricsTermCfg(func=grasp_reward),
             "wrap": MetricsTermCfg(func=wrap_reward),
             "elbow_extension": MetricsTermCfg(func=elbow_extension, params=elbow),
+            "grip_force": MetricsTermCfg(func=grip_force, params={"free": c.grip_force_free}),
             "effort_scale": MetricsTermCfg(func=effort_scale),
             "move_quality": MetricsTermCfg(func=move_quality),
             "move": MetricsTermCfg(func=move_reward, params={**ctl, "sigma": c.move_sigma}),

@@ -59,10 +59,12 @@ class DriverTouchTaskConfig(TaskConfig):
         "effort": -0.002,    # sum of squared muscle excitations x max force / median, x adaptive scale
         "wrap": 2.0,         # hands on the wheel: power grip (_power_grip) on their own half (9 / 3 o'clock)
         "elbow_extension": -4.0,  # rad of elbow flexion missing to elbow_min_flex (straight, locked arm)
+        "grip_force": -0.002,  # N of hand contact force above grip_force_free, both hands (was ~250 N per hand)
     })
     # effort scale: (start, lo, hi, rate, target, every): grows by rate while the move reward
     # EMA (tracking x grip, 0..1) is above target, else shrinks; updated every `every` env steps
     effort_adapt: tuple[float, float, float, float, float, int] = (2.0, 2.0, 10.0, 0.02, 0.4, 50)   # floor 2: at 0.1-0.25 effort was ~1 % of the reward, arms pressed the hands on
+    grip_force_free: float = 30.0          # N per hand without penalty
     elbow_min_flex: float = 0.35           # rad (20 deg); a locked elbow costs no muscle effort
     penalize_idle_contacts: bool = False   # also penalise "none" limbs touching controls
 
