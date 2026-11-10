@@ -26,7 +26,7 @@ HAND_J = ["cmc_abduction", "cmc_flexion", "mp_flexion", "ip_flexion"] + [
 # target angle round the tube per body, deg (0 outer edge, 90 driver face, 180 inner edge, -90 back);
 # finger steps follow from capsule lengths tangent to the tube
 PHI = {"mc": 50.0, "proxph": -36.0, "midph": -102.0, "distph": -148.0,
-       "firstmc": 95.0, "proximal_thumb": 135.0, "distal_thumb": 165.0}
+       "firstmc": 110.0, "proximal_thumb": 160.0, "distal_thumb": 205.0}   # thumb through the wheel
 
 
 def target_phi(body: str) -> float:
@@ -76,7 +76,7 @@ def solve(m, d, side_sign: float, sfx: str, seed=None):
             rg, half = m.geom_size[g, 0], m.geom_size[g, 1]
             ctr, ax = d.geom_xpos[g], d.geom_xmat[g].reshape(3, 3)[:, 2]
             phi, dist, along = tube(ctr)
-            w = 0.4 if "thumb" in name or name == "firstmc" else 1.0
+            w = 0.7 if "thumb" in name or name == "firstmc" else 1.0
             res.append(w * (dist - (rt + rg)) / 0.004)                                   # touch
             res.append(w * ((phi - np.deg2rad(target_phi(name)) + np.pi) % (2 * np.pi) - np.pi) / 0.35)
             for end in (ctr + half * ax, ctr - half * ax):                               # no end inside the tube

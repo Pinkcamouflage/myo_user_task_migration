@@ -263,7 +263,7 @@ def _power_grip(phi: torch.Tensor, found: torch.Tensor) -> torch.Tensor:
       palm on the outer front (1 for contacts at 0..90 deg, 0 from 60 deg beyond; mean),
       fingers 2-5 go round the OUTER edge to the back (reach from 45 deg in the -phi direction:
         45 deg -> 0, >= 135 deg, i.e. the back, -> 1; contacts on the inner front do not count),
-      thumb over the front to the inner edge (1 at 105..195 deg, 0 from 60 deg beyond): the other half,
+      thumb over the front to the inner edge (1 at 120..210 deg, 0 from 60 deg beyond): the other half,
       contacts surround the tube (_closure).
     Earlier versions without the direction rewarded a hand lying on the front with the fingers
     poking through the wheel; pinching the rim between fingers (no palm) scores 0."""
@@ -282,7 +282,7 @@ def _power_grip(phi: torch.Tensor, found: torch.Tensor) -> torch.Tensor:
         r = torch.remainder(torch.pi / 4 - phi[:, fi], 2 * torch.pi)          # round the outer edge
         reach = (r * (found[:, fi] & (r <= torch.deg2rad(torch.tensor(230.0))))).amax(-1)
         fingers.append(((reach - torch.pi / 4) / (torch.pi / 2)).clamp(0, 1))
-    thumb = (band(phi[:, ti], 5 * torch.pi / 6) * found[:, ti]).amax(-1)
+    thumb = (band(phi[:, ti], 11 * torch.pi / 12) * found[:, ti]).amax(-1)
     return pf.any(-1) * face * torch.stack(fingers, -1).mean(-1) * _closure(phi, found) * (0.5 + 0.5 * thumb)
 
 
