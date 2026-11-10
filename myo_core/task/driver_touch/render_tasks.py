@@ -34,6 +34,38 @@ GRIP_SITE = {"shifter": "grip_shifter", "handbrake": "grip_handbrake", "clutch_p
              "brake_pedal": "grip_brake_pedal", "gas_pedal": "grip_gas_pedal"}
 
 
+def _colour(x: float) -> tuple:
+    """0..1 -> blue, cyan, green, yellow, red."""
+    stops = np.array([(0.1, 0.2, 1.0), (0.0, 0.9, 0.9), (0.1, 0.9, 0.1), (1.0, 0.9, 0.0), (1.0, 0.1, 0.0)])
+    return tuple(np.interp(np.clip(x, 0, 1) * 4, range(5), stops[:, i]) for i in range(3))
+
+
+def _heat(env, f_max: float) -> str:
+    """Update the offscreen scene and add one blob per wheel contact, coloured by its force.
+    ponytail: one contact per hand bone (the sensor's resolution), not a per-vertex pressure map."""
+    r = env._offline_renderer
+    r.update(env.sim.data, debug_vis_callback=getattr(env, "update_visualizers", None))
+    sens = env.scene["touch_steering_wheel"].data
+    found = (sens.found[0] > 0).reshape(-1).cpu().numpy()
+    pos = sens.pos[0].reshape(-1, 3).cpu().numpy()[found]
+    force = sens.force[0].reshape(-1, 3).norm(dim=-1).cpu().numpy()[found]
+    scn = r.renderer.scene
+    for p, f in zip(pos, force):
+        if scn.ngeom >= scn.maxgeom:
+            break
+        mujoco.mjv_initGeom(scn.geoms[scn.ngeom], mujoco.mjtGeom.mjGEOM_SPHERE, np.full(3, 0.011), p,
+                            np.eye(3).ravel(), np.array([*_colour(f / f_max), 0.9], dtype=np.float32))
+        scn.ngeom += 1
+    return f"contacts {len(force):2d}   sum {force.sum():5.1f} N   max {force.max() if len(force) else 0:5.1f} N"
+
+
+def _colour_bar(img, f_max: float, font) -> None:
+    dr, (w, h) = ImageDraw.Draw(img), img.size
+    for i in range(300):
+        dr.line([(w - 340 + i, h - 50), (w - 340 + i, h - 30)], fill=tuple(int(255 * c) for c in _colour(i / 299)))
+    dr.text((w - 340, h - 88), f"contact force  0 .. {f_max:g} N", fill=(20, 20, 20), font=font)
+
+
 def main() -> None:
     ap = ArgumentParser()
     ap.add_argument("--checkpoint", required=True)
@@ -48,6 +80,8 @@ def main() -> None:
     ap.add_argument("--pov", action="store_true", help="steering: camera at the driver's eyes, aimed at the wheel")
     ap.add_argument("--bones", action="store_true", help="hide muscles, darker skeleton")
     ap.add_argument("--pov-offset", type=float, nargs=3, default=(0.0, 0.0, 0.0), help="eye offset from the eye body (m)")
+    ap.add_argument("--heat", type=float, nargs="?", const=100.0, metavar="N",
+                    help="steering: grey wheel, contact points coloured by contact force (blue 0 .. red >= N newton)")
     ap.add_argument("--frac", type=float, help="steering: fix the curriculum step (1 = +-steer_max)")
     args, overrides = ap.parse_known_args()
     out = Path(args.out) if args.out else (
@@ -71,6 +105,10 @@ def main() -> None:
     if args.camera:
         v, c = env_cfg.viewer, args.camera
         v.lookat, v.distance, v.elevation, v.azimuth = tuple(c[:3]), c[3], c[4], c[5]
+    if args.heat:                              # the wheel contact sensor also reports the force
+        for sc in env_cfg.scene.sensors:
+            if sc.name == "touch_steering_wheel":
+                sc.fields = (*sc.fields, "force")
     env = ManagerBasedRlEnv(cfg=env_cfg, device=args.device, render_mode="rgb_array")
     agent_cfg = load_rl_cfg("MyoUser")
     vec = RslRlVecEnvWrapper(env, clip_actions=agent_cfg.clip_actions)
@@ -100,7 +138,7 @@ def main() -> None:
         geoms = [g for g in range(m.ngeom) if m.body(m.geom_bodyid[g]).name.split("/")[-1] == element
                  and m.geom_group[g] < 3]
         rgba = m.geom_rgba[geoms].copy()
-        m.geom_rgba[geoms] = (1.0, 0.55, 0.1, 1.0)
+        m.geom_rgba[geoms] = (0.22, 0.22, 0.22, 1.0) if args.heat else (1.0, 0.55, 0.1, 1.0)
         site = next((i for i in range(m.nsite) if m.site(i).name.split("/")[-1] == GRIP_SITE.get(element)), None)
         if site is not None:
             old_site = (m.site_group[site], m.site_size[site].copy())
@@ -140,7 +178,12 @@ def main() -> None:
                     info = (f"both hands -> steering    t = {k * env.step_dt:4.1f} s\n"
                             f"target {np.degrees(tgt):6.1f} deg   wheel {np.degrees(ang):6.1f} deg   "
                             f"error {np.degrees(abs(tgt - ang)):5.1f} deg")
-                img = Image.fromarray(env.render())
+                if args.heat:
+                    info += "\n" + _heat(env, args.heat)
+                    img = Image.fromarray(env._offline_renderer.render())
+                    _colour_bar(img, args.heat, font)
+                else:
+                    img = Image.fromarray(env.render())
                 ImageDraw.Draw(img).multiline_text((20, 16), info, fill=(20, 20, 20), font=font, spacing=8)
                 frames.append(np.asarray(img))
                 obs, *_ = vec.step(policy(obs))
