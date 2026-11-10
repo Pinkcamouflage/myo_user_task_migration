@@ -130,6 +130,9 @@ assert torch.equal(mt[both, 0], mt[both, 1]) and (mt[both, 0] <= g[both][:, :2].
 geo = _geo(env)
 tp = _target_points(env, _effectors(env, geo["asset_cfg"]), geo["site_cfg"], geo["rim_axis"], geo["rim_radius"], geo["rim_side"])
 centre = env.scene["driver"].data.site_pos_w[:, geo["site_cfg"].site_ids[0]]
+from myo_core.task.driver_touch.driver_touch_task_component import HAND_FRONT
+_ax = torch.tensor(geo["rim_axis"], device=centre.device)
+assert torch.allclose((tp[both, :2] - centre[both, None]) @ _ax, torch.full((int(both.sum()), 2), HAND_FRONT, device=centre.device), atol=1e-4)
 lat = (tp[both, LIMBS.index("left_hand")] - tp[both, LIMBS.index("right_hand")]).norm(dim=-1)
 assert torch.allclose(lat, torch.full_like(lat, 2 * geo["rim_radius"]), atol=1e-4), lat   # 9 and 3 o'clock: opposite
 fw = _state(env)["fmax_w"]                 # effort weights: one per actuated tendon, median 1

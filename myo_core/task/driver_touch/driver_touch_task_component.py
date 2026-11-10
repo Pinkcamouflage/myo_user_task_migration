@@ -58,6 +58,7 @@ LIMB_EFFECTOR = {
     "right_foot": ("toes_r",),
     "left_foot": ("toes_l",),
 }
+HAND_FRONT = 0.03   # m toward the driver: a hand hooked round the rim from behind sat right on the old target
 PRIMARY = tuple(b for limb in LIMBS for b in LIMB_BODIES[limb])
 TARGET_ELEMENTS = ELEMENTS[1:]
 SLOT = len(ELEMENTS) + len(MODES) + 1
@@ -210,9 +211,10 @@ def _target_points(env, eff: torch.Tensor, site_cfg: SceneEntityCfg, rim_axis, r
     radial = rel - (rel @ axis)[..., None] * axis
     rim = centre + rim_radius * radial / radial.norm(dim=-1, keepdim=True).clamp_min(1e-6)
     side = rim_radius * _rim_side(env, site_cfg, rim_side)
+    front = HAND_FRONT * axis                 # knuckles in front of the rim: palm on the driver-side face
     rim = rim.clone()
-    rim[:, LIMBS.index("left_hand")] = centre[:, 0] + side
-    rim[:, LIMBS.index("right_hand")] = centre[:, 0] - side
+    rim[:, LIMBS.index("left_hand")] = centre[:, 0] + side + front
+    rim[:, LIMBS.index("right_hand")] = centre[:, 0] - side + front
     pts = torch.cat([rim[:, :, None], sites[:, None, 1:].expand(-1, len(LIMBS), -1, -1)], 2)  # [B, L, 6, 3]
     cmd = _state(env)["cmd"].clamp_min(1) - 1
     return pts.gather(2, cmd[..., None, None].expand(-1, -1, 1, 3)).squeeze(2)
