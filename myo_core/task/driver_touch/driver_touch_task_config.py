@@ -41,6 +41,8 @@ class DriverTouchTaskConfig(TaskConfig):
     active_limbs_curriculum: tuple[int, ...] = (6000, 12000, 18000)
     command_resample_s: tuple[float, float] = (3.0, 5.0)
 
+    grip_reset_prob: float = 0.5           # a hand commanded to the wheel starts in the grip pose this often
+    grip_pose: str = "myo_core/task/driver_touch/grip_pose.json"   # from grip_pose.py
     reset_noise: float = 0.3               # rad, uniform around the seated keyframe (body joints)
 
     reach_sigma: float = 0.10              # m, reach reward exp(-d / sigma): precise near the target

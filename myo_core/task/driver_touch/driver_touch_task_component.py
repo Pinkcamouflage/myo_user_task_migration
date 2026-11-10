@@ -8,6 +8,9 @@ tells the policy where to go. Per-episode task state lives in env.metadata["driv
 """
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import mujoco
 import numpy as np
 import torch
@@ -164,15 +167,23 @@ def sample_commands(env: ManagerBasedRlEnv, env_ids: torch.Tensor | None, allowe
 
 def reset_seated(env: ManagerBasedRlEnv, env_ids: torch.Tensor | None, asset_cfg: SceneEntityCfg,
                  dependent_cfg: SceneEntityCfg, car_cfg: SceneEntityCfg, key_ind: list[float],
-                 couplings: list[tuple], noise: float, **cmd) -> None:
-    """Seated keyframe + uniform noise on body joints (couplings kept consistent), controls in
-    their rest position, zero velocity; then draw new commands."""
+                 couplings: list[tuple], noise: float, grip: dict | None = None, grip_prob: float = 0.0,
+                 **cmd) -> None:
+    """Draw new commands; seated keyframe + uniform noise on body joints (couplings kept
+    consistent), controls in their rest position, zero velocity. With probability grip_prob a
+    hand commanded to the steering wheel starts in the grip pose instead (grip: limb ->
+    (indices into the body joints, angles), from grip_pose.py): the policy meets the full grip
+    reward from the first step and only has to learn to keep and to reach it."""
     asset: Entity = env.scene[asset_cfg.name]
     if env_ids is None:
         env_ids = torch.arange(env.num_envs, device=env.device)
     lim = asset.data.soft_joint_pos_limits[env_ids][:, asset_cfg.joint_ids]
     q0 = torch.tensor(key_ind, device=env.device).expand(len(env_ids), -1)
     q_ind = (q0 + noise * (2 * torch.rand_like(q0) - 1)).clamp(lim[..., 0], lim[..., 1])
+    sample_commands(env, env_ids, **cmd)
+    for limb, (idx, val) in (grip or {}).items():
+        on = (_state(env)["cmd"][env_ids, LIMBS.index(limb)] == ELEMENTS.index("steering_wheel"))             & (torch.rand(len(env_ids), device=env.device) < grip_prob)
+        q_ind[:, idx] = torch.where(on[:, None], torch.tensor(val, device=env.device), q_ind[:, idx])
     q_dep = torch.stack([dq0 + sum(c * (q_ind[:, i] - iq0) ** k for k, c in enumerate(cs))
                          for _, i, cs, dq0, iq0 in couplings], dim=1)
     q_car = torch.zeros(len(env_ids), len(car_cfg.joint_ids), device=env.device)
@@ -180,7 +191,6 @@ def reset_seated(env: ManagerBasedRlEnv, env_ids: torch.Tensor | None, asset_cfg
     ids = list(asset_cfg.joint_ids) + list(dependent_cfg.joint_ids) + list(car_cfg.joint_ids)
     asset.write_joint_state_to_sim(q, torch.zeros_like(q), env_ids=env_ids,
                                    joint_ids=torch.tensor(ids, device=env.device))
-    sample_commands(env, env_ids, **cmd)
 
 
 # ----------------------------------------------------------------------------- geometry
@@ -550,6 +560,10 @@ class DriverTouchTaskComponent(myo.MyoComponent):
         self.couplings = joint_couplings(model, self.body_joints)
         key = model.key("seated").qpos
         self.key_ind = [float(key[model.joint(j).qposadr[0]]) for j in self.body_joints]
+        pose = json.loads(Path(cfg.grip_pose).read_text()) if cfg.grip_reset_prob > 0 else {}
+        self.grip = {limb: ([self.body_joints.index(j) for j in js], [pose[j] for j in js])
+                     for limb, js in (("right_hand", [j for j in pose if not j.endswith("_l")]),
+                                      ("left_hand", [j for j in pose if j.endswith("_l")])) if js}
         self.muscle_tendons = [model.tendon(model.actuator_trnid[i, 0]).name for i in range(model.nu)
                                if model.actuator_trntype[i] == mujoco.mjtTrn.mjTRN_TENDON]
         f = {model.tendon(model.actuator_trnid[i, 0]).name: float(model.actuator_gainprm[i, 2])
@@ -662,7 +676,8 @@ class DriverTouchTaskComponent(myo.MyoComponent):
         cfg.events["reset_seated"] = EventTermCfg(
             func=reset_seated, mode="reset",
             params={"asset_cfg": body, "dependent_cfg": dependent, "car_cfg": car, "key_ind": self.key_ind,
-                    "couplings": self.couplings, "noise": c.reset_noise, **cmd})
+                    "couplings": self.couplings, "noise": c.reset_noise, "grip": self.grip,
+                    "grip_prob": c.grip_reset_prob, **cmd})
         cfg.events["resample_command"] = EventTermCfg(
             func=sample_commands, mode="interval", interval_range_s=c.command_resample_s, params=cmd)
         if c.move_prob > 0:

@@ -127,6 +127,16 @@ for _ in range(30):
 assert all(torch.isfinite(v).all() for v in obs.values()), "non-finite observation"
 assert not (_palm_touch(env) & ~_limb_scores(env)[0]).any(), "palm contact must be a limb contact"
 g = _rim_grip(env)
+# start in the grip pose: after a reset with grip_prob 1 a hand on the wheel scores a (near) full grip
+_p = env.event_manager.get_term_cfg("reset_seated").params
+_old = _p["grip_prob"]; _p["grip_prob"] = 1.0
+env.reset(); env.sim.forward(); env.scene.update(env.physics_dt)
+_on = _state(env)["cmd"][:, :2] == ELEMENTS.index("steering_wheel")
+_g0 = _rim_grip(env)[:, :2][_on]
+print("grip right after a reset in the grip pose: mean", round(float(_g0.mean()), 2), "min", round(float(_g0.min()), 2), "n", int(_on.sum()))
+assert _g0.mean() > 0.8, _g0
+_p["grip_prob"] = _old
+g = _rim_grip(env)
 assert ((g >= 0) & (g <= 1)).all() and (g[:, [LIMBS.index("right_foot"), LIMBS.index("left_foot")]] == 0).all(), g
 both = (_state(env)["cmd"][:, [0, 1]] == ELEMENTS.index("steering_wheel")).all(-1)   # hands share the weaker grip
 mt = _move_touch(env)[:, :, 0]
