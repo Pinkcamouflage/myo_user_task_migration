@@ -86,7 +86,10 @@ def run_stage(st: Stage, init: Path, budget_s: float, it_s: float, summary) -> t
            *(["--agent.resume", "True", "--agent.load-run", "init"] if init is not None else [])]
     print(f"[stages] {st.name}: from {init.name if init else 'scratch'}, budget {budget_s / 3600:.1f} h = max {max_iters} it", flush=True)
     t0, hist, cur, run_dir, stop_at, reason, killed = time.time(), [], {}, None, None, "budget", False
-    with open(ROOT / "logs" / f"stages_{st.name}.log", "w", encoding="utf-8") as log:
+    log_path = ROOT / "logs" / f"stages_{st.name}.log"
+    if log_path.exists():                             # keep the last run's log (crash cause)
+        log_path.replace(log_path.with_suffix(".prev.log"))
+    with open(log_path, "w", encoding="utf-8") as log:
         p = subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         for raw in p.stdout:
             line = raw.decode("utf-8", "replace")
