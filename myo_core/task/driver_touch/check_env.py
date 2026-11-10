@@ -144,11 +144,12 @@ assert torch.equal(mt[both, 0], mt[both, 1]) and (mt[both, 0] <= g[both][:, :2].
 geo = _geo(env)
 tp = _target_points(env, _effectors(env, geo["asset_cfg"]), geo["site_cfg"], geo["rim_axis"], geo["rim_radius"], geo["rim_side"])
 centre = env.scene["driver"].data.site_pos_w[:, geo["site_cfg"].site_ids[0]]
-from myo_core.task.driver_touch.driver_touch_task_component import HAND_FRONT
-_ax = torch.tensor(geo["rim_axis"], device=centre.device)
-assert torch.allclose((tp[both, :2] - centre[both, None]) @ _ax, torch.full((int(both.sum()), 2), HAND_FRONT, device=centre.device), atol=1e-4)
+from myo_core.task.driver_touch.driver_touch_task_component import HAND_UP
+import math
 lat = (tp[both, LIMBS.index("left_hand")] - tp[both, LIMBS.index("right_hand")]).norm(dim=-1)
-assert torch.allclose(lat, torch.full_like(lat, 2 * geo["rim_radius"]), atol=1e-4), lat   # 9 and 3 o'clock: opposite
+assert torch.allclose(lat, torch.full_like(lat, 2 * geo["rim_radius"] * math.cos(HAND_UP / geo["rim_radius"])), atol=1e-4), lat
+assert (tp[both, :2, 2] > centre[both, None, 2]).all()                  # both targets above 9 / 3 o'clock
+assert torch.allclose((tp[both, :2] - centre[both, None]).norm(dim=-1), torch.full((int(both.sum()), 2), geo["rim_radius"], device=centre.device), atol=1e-4)
 fw = _state(env)["fmax_w"]                 # effort weights: one per actuated tendon, median 1
 assert (fw > 0).sum() == env.action_manager.total_action_dim and abs(float(fw[fw > 0].median()) - 1) < 0.05, fw
 terms = {n: float(env.reward_manager._step_reward[:, i].mean()) for i, n in enumerate(env.reward_manager.active_terms)}

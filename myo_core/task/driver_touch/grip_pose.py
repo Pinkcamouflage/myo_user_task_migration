@@ -2,7 +2,7 @@
 
 Run:  .venv/Scripts/python.exe -m myo_core.task.driver_touch.grip_pose [--out grip_pose.json] [--png DIR]
 
-Right hand at 3 o'clock, left hand at 9 o'clock: palm on the outer front of the rim, fingers
+Right hand just above 3 o'clock, left hand just above 9 o'clock (HAND_UP): palm on the outer front of the rim, fingers
 round the outer edge to the back, thumb over the front to the inner edge. Each skin capsule of
 the hand gets a target angle round the rim tube and has to touch it without sinking in; the arm
 and hand joints are solved by least squares. The result is scored with the training criterion
@@ -17,7 +17,7 @@ import numpy as np
 import torch
 from scipy.optimize import least_squares
 
-from .driver_touch_task_component import _HAND, _power_grip
+from .driver_touch_task_component import _HAND, HAND_UP, _power_grip
 
 MODEL = "myo_user/envs/myo/assets/arm/mobl_arms_hand_driver_myouser.xml"
 ARM = ["elv_angle", "shoulder_elv", "shoulder_rot", "elbow_flexion", "pro_sup", "deviation", "flexion"]
@@ -82,7 +82,7 @@ def solve(m, d, side_sign: float, sfx: str, seed=None):
             for end in (ctr + half * ax, ctr - half * ax):                               # no end inside the tube
                 res.append(min(0.0, tube(end)[1] - (rt + rg)) / 0.002)
             if name[-1] in "2345" and name.startswith("proxph"):                         # index on top, hand centred
-                res.append((along - (3.5 - int(name[-1])) * 0.02) / 0.02)
+                res.append((along - HAND_UP - (3.5 - int(name[-1])) * 0.02) / 0.02)
         res += list(0.05 * (x[:len(ARM)] - x0[:len(ARM)]))                              # stay near the seated arm
         return np.array(res)
 

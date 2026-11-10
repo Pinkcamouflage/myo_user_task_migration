@@ -9,6 +9,7 @@ tells the policy where to go. Per-episode task state lives in env.metadata["driv
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 
 import mujoco
@@ -61,7 +62,7 @@ LIMB_EFFECTOR = {
     "right_foot": ("toes_r",),
     "left_foot": ("toes_l",),
 }
-HAND_FRONT = 0.0    # m toward the driver; 0.03 was tried for a palm-on-the-front grip, which was the wrong grip
+HAND_UP = 0.035     # m along the rim above 9 / 3 o'clock: the thumb passes through the wheel above the spoke
 PRIMARY = tuple(b for limb in LIMBS for b in LIMB_BODIES[limb])
 TARGET_ELEMENTS = ELEMENTS[1:]
 SLOT = len(ELEMENTS) + len(MODES) + 1
@@ -212,7 +213,7 @@ def _rim_side(env, site_cfg: SceneEntityCfg, rim_side) -> torch.Tensor:
 
 
 def _target_points(env, eff: torch.Tensor, site_cfg: SceneEntityCfg, rim_axis, rim_radius, rim_side) -> torch.Tensor:
-    """[B, L, 3] commanded grip point per limb (rim: left hand 9 o'clock, right hand 3 o'clock,
+    """[B, L, 3] commanded grip point per limb (rim: left hand HAND_UP above 9 o'clock, right hand above 3 o'clock,
     turning with the wheel; feet: closest rim point)."""
     sites = env.scene[site_cfg.name].data.site_pos_w[:, site_cfg.site_ids]   # [B, 6, 3] in TARGET_ELEMENTS order
     centre = sites[:, :1]
@@ -220,11 +221,12 @@ def _target_points(env, eff: torch.Tensor, site_cfg: SceneEntityCfg, rim_axis, r
     rel = eff - centre
     radial = rel - (rel @ axis)[..., None] * axis
     rim = centre + rim_radius * radial / radial.norm(dim=-1, keepdim=True).clamp_min(1e-6)
-    side = rim_radius * _rim_side(env, site_cfg, rim_side)
-    front = HAND_FRONT * axis                 # knuckles in front of the rim: palm on the driver-side face
+    side = _rim_side(env, site_cfg, rim_side)
+    up = torch.linalg.cross(side, axis.expand_as(side))           # rim tangent at 9 o'clock, upward at angle 0
+    ang = HAND_UP / rim_radius
     rim = rim.clone()
-    rim[:, LIMBS.index("left_hand")] = centre[:, 0] + side + front
-    rim[:, LIMBS.index("right_hand")] = centre[:, 0] - side + front
+    rim[:, LIMBS.index("left_hand")] = centre[:, 0] + rim_radius * (math.cos(ang) * side + math.sin(ang) * up)
+    rim[:, LIMBS.index("right_hand")] = centre[:, 0] + rim_radius * (-math.cos(ang) * side + math.sin(ang) * up)
     pts = torch.cat([rim[:, :, None], sites[:, None, 1:].expand(-1, len(LIMBS), -1, -1)], 2)  # [B, L, 6, 3]
     cmd = _state(env)["cmd"].clamp_min(1) - 1
     return pts.gather(2, cmd[..., None, None].expand(-1, -1, 1, 3)).squeeze(2)
