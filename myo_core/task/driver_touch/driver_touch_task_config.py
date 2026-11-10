@@ -60,7 +60,7 @@ class DriverTouchTaskConfig(TaskConfig):
     })
     # effort scale: (start, lo, hi, rate, target, every): grows by rate while the move reward
     # EMA (tracking x grip, 0..1) is above target, else shrinks; updated every `every` env steps
-    effort_adapt: tuple[float, float, float, float, float, int] = (0.25, 0.1, 10.0, 0.02, 0.4, 50)
+    effort_adapt: tuple[float, float, float, float, float, int] = (2.0, 2.0, 10.0, 0.02, 0.4, 50)   # floor 2: at 0.1-0.25 effort was ~1 % of the reward, arms pressed the hands on
     elbow_min_flex: float = 0.35           # rad (20 deg); a locked elbow costs no muscle effort
     penalize_idle_contacts: bool = False   # also penalise "none" limbs touching controls
 
