@@ -36,26 +36,28 @@ f = torch.tensor([[1, 1, 1, 0], [1, 1, 0, 0], [1, 0, 0, 0], [1, 1, 0, 0], [1, 1,
 c = _closure(phi, f)
 assert torch.allclose(c, torch.tensor([1.0, 10 / 180, 0.0, 1.0, 1.0])), c
 
-# power grip: palm at 0 deg, fingers round to 160 deg, thumb at -90 -> 1; scissor pinch -> 0
+# power grip (phi: 0 outer edge, 90 driver face, 180 inner edge, -90 back)
 from myo_core.task.driver_touch.driver_touch_task_component import _HAND
 def hand(pts):
     ph, f = torch.zeros(1, len(_HAND)), torch.zeros(1, len(_HAND), dtype=torch.bool)
     for b, a in pts.items():
         ph[0, _HAND.index(b)], f[0, _HAND.index(b)] = d(torch.tensor(float(a))), True
-    return _power_grip(ph, f)
-good = {"thirdmc": 90, "fourthmc": 100, **{f"distph{k}": 250 for k in (2, 3, 4, 5)},
-        **{f"proxph{k}": 160 for k in (2, 3, 4, 5)}, "distal_thumb": 0}   # palm on the driver face
-assert torch.allclose(hand(good), torch.ones(1)), hand(good)
-assert torch.allclose(hand({k: v for k, v in good.items() if k != "distal_thumb"}), torch.full((1,), 0.5 * 160 / 180))   # 200 deg gap
+    return _power_grip(ph, f).item()
+good = {"thirdmc": 45, "fourthmc": 30, **{f"proxph{k}": -30 for k in (2, 3, 4, 5)},
+        **{f"distph{k}": -150 for k in (2, 3, 4, 5)}, "distal_thumb": 150}
+assert abs(hand(good) - 1) < 1e-5, hand(good)
+assert abs(hand({k: v for k, v in good.items() if k != "distal_thumb"}) - 0.5) < 1e-5
 scissor = {"distph5": -150, "midph5": -130, "midph4": -20, "midph3": 37, "midph2": 39}
-assert hand(scissor).item() == 0.0
+assert hand(scissor) == 0.0
 hook = {"fifthmc": -23, "firstmc": -16, "midph3": -127, "midph2": -117, "midph4": -113, "distph4": -115,
-        "distph2": -100, "distph3": -100, "distph5": -172}   # seen at model_12250: hand behind the rim
-assert hand(hook).item() < 0.3, hand(hook)
-straddle = {"secondmc": 161, "thirdmc": 170, "fourthmc": -14, "fifthmc": -5, "proxph3": -126, "proxph2": -117,
-            "proxph4": -74, "midph3": -55, "distph3": -13, "distph4": 7, "proxph5": -26, "distal_thumb": -111,
-            "proximal_thumb": 176}   # seen at model_12675: palm on both edges, nothing on the driver face
-assert hand(straddle).item() < 0.3, hand(straddle)
+        "distph2": -100, "distph3": -100, "distph5": -172}   # model_12250: round the outside, palm a bit far back, no thumb
+assert 0.15 < hand(hook) < 0.4, hand(hook)
+assert hand({**hook, "distal_thumb": 150}) > 1.8 * hand(hook)    # the thumb coming inside pays
+through = {"fourthmc": -47, "fifthmc": -30, "thirdmc": 127, "secondmc": 146, "midph2": 143, "proxph2": 167,
+           "proxph3": -144, "proxph4": -109, "midph3": -79, "proxph5": -66, "distph3": -46,
+           "distal_thumb": -126, "proximal_thumb": 162}   # left hand at model_14675: on the front, fingers through the wheel
+assert hand(through) < 0.25, hand(through)
+print("grips: hook", round(hand(hook), 2), "hook+thumb", round(hand({**hook, "distal_thumb": 150}), 2), "through", round(hand(through), 2))
 
 env = ManagerBasedRlEnv(load_env_cfg("MyoUser"), device="cuda:0")
 obs, _ = env.reset()
