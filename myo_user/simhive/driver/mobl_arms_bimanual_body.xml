@@ -80,7 +80,7 @@
                 <joint name="shoulder1_r2" pos="0 0 0" axis="0.0048 0.999089 0.0424" limited="false" range="-99999.9 99999.9" />
                 <body name="humerus">
                   <inertial pos="0.018064 -0.140141 -0.012746" quat="0.407851 0.343714 -0.567755 0.627034" mass="1.99757" diaginertia="0.0128576 0.0121576 0.00239265" />
-                  <joint name="shoulder_rot" pos="0 0 0" axis="0.0048 0.999089 0.0424" range="-1.57 0.349066" user="1" />
+                  <joint name="shoulder_rot" pos="0 0 0" axis="0.0048 0.999089 0.0424" range="-1.57 2.0944" user="1" />
                   <geom name="humerus" type="mesh" mesh="humerus" />
                   <geom name="humerus_coll" type="capsule" class="arm_skin" size="0.042 0.140" pos="0 -.13 0" euler="1.57 0 0" />
 
@@ -821,7 +821,7 @@
                 <joint name="shoulder1_r2_l" pos="0 0 -0" axis="-0.0048 -0.999089 0.0424" limited="false" range="-99999.9 99999.9" />
                 <body name="humerus_l">
                   <inertial pos="0.018064 -0.140141 0.012746" quat="0.407851 -0.343714 0.567755 0.627034" mass="1.99757" diaginertia="0.0128576 0.0121576 0.00239265" />
-                  <joint name="shoulder_rot_l" pos="0 0 -0" axis="-0.0048 -0.999089 0.0424" range="-1.57 0.349066" user="1" />
+                  <joint name="shoulder_rot_l" pos="0 0 -0" axis="-0.0048 -0.999089 0.0424" range="-1.57 2.0944" user="1" />
                   <geom name="humerus_l" type="mesh" mesh="humerus_l" />
                   <geom name="humerus_coll_l" type="capsule" class="arm_skin" size="0.042 0.140" pos="0 -0.13 -0" euler="-1.57 -0 0" />
 

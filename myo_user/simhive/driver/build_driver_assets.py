@@ -22,6 +22,7 @@ ARM_SRC = "mobl_arms_hand"
 LEG = HERE.parent / "myo_sim" / "myo_sim" / "models" / "leg" / "assets"
 MYO_MESHES = "../myo_sim/myo_sim/models/meshes/"   # relative to simhive/uitb_sim/
 SUFFIX = "_l"
+SHOULDER_ROT_RANGE = "-1.57 2.0944"   # MoBL: -1.57 0.349066
 
 
 # Thorax-local frame is OpenSim's: x forward, y up, z right. Mirror M = flip z.
@@ -113,6 +114,10 @@ def build_arms():
     body = ET.parse(ARM / f"{ARM_SRC}_body.xml")
     thorax = body.getroot().find(".//body[@name='thorax']")
     touch = add_touch_sites(body.getroot())          # before mirroring: the left hand gets them too
+    # shoulder_rot: MoBL stops at +20 deg (Holzbaur's validated range); MyoArm (same muscles) allows +120 deg.
+    # Opened to the MyoArm range: the studio clips need up to 0.94 rad. Checked: moment arms of the 18 shoulder
+    # muscles stay smooth (no wrapping jumps) up to 2.094, active torque >= 11 Nm both ways over the whole range.
+    body.getroot().find(".//joint[@name='shoulder_rot']").set("range", SHOULDER_ROT_RANGE)
     meshes = set()
     left = copy.deepcopy(thorax.find("body[@name='clavicle']"))
     mirror_subtree(left, meshes)

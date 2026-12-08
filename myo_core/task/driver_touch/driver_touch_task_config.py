@@ -80,12 +80,13 @@ class DriverTouchTaskConfig(TaskConfig):
     move_sigma: float = 0.1                # tracking reward exp(-err / sigma), err in travel fractions
     move_coarse_sigma: float = 0.5         # move_coarse: gradient while still far off (err 0.2-1)
     steer_max: float = 1.57                # rad at value 1 (hand-over-hand comes later)
-    shifter_gate: float = 0.25             # rad, normalises the shifter tracking error
+    shifter_gate: float = 0.22             # rad, normalises the shifter tracking error (= gate spacing)
     # Gear -> (shifter_select, shifter_gear) in rad; +select = towards passenger, +gear = forward.
-    # Must match the gates in simhive/car/extract_cockpit.py (SHIFT_GATES, SHIFT_GEAR_RANGE).
+    # Must match the gates in simhive/car/extract_cockpit.py (SHIFT_GATES, SHIFT_GEAR_RANGE) = the studio rig
+    # (R | 1-2 | 3-4 | 5-6 from the passenger side, R forward).
     gears: dict[str, list[float]] = field(default_factory=lambda: {
-        "N": (0.0, 0.0), "1": (-0.2, 0.25), "2": (-0.2, -0.25), "3": (0.0, 0.25), "4": (0.0, -0.25),
-        "5": (0.2, 0.25), "6": (0.2, -0.25), "R": (0.4, -0.25),
+        "N": (0.0, 0.0), "1": (0.22, 0.3), "2": (0.22, -0.3), "3": (0.0, 0.3), "4": (0.0, -0.3),
+        "5": (-0.22, 0.3), "6": (-0.22, -0.3), "R": (0.44, 0.3),
     })
 
     # "beta": Beta on the muscle excitation (myo_core/rl/beta_distribution.py); "gaussian": rsl_rl

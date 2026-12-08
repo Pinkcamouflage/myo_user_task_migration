@@ -36,7 +36,8 @@ def rim_frame(m, d, side):
     axis = d.xaxis[m.joint("steering").id]                        # points toward the driver
     u = np.cross(axis, [0, 0, 1.0])                               # horizontal, in the wheel plane
     u *= np.sign(u[1]) / np.linalg.norm(u)                        # point to the driver's left
-    return c + side * 0.178 * u, side * u, axis                   # rim radius from extract_cockpit.py
+    r = m.site("steering_rim").size[0]                            # rim radius from extract_cockpit.py
+    return c + side * r * u, side * u, axis
 
 
 def grip_targets(m, d, side):

@@ -19,10 +19,14 @@ GLB = HERE / "2010-bmw-m3-e92_glb" / "source" / "BMW M3 (E92).glb"
 OUT = HERE / "meshes"
 MESH_PREFIX = "../car/meshes/"  # relative to simhive/uitb_sim/
 
-# Real E92 M3 wheelbase 2.761 m vs 3.08 m in the model; length gives 0.8915. Calibration knob.
-SCALE = 0.894
-# glTF (x left/driver side, y up, z forward) -> MuJoCo (x forward, y left, z up)
-R = np.array([[0, 0, 1], [1, 0, 0], [0, 1, 0]], float)
+# glTF world -> car frame, identical to the K1/Myo Driver Studio import (motion_studio/assets/car/bmw_m3_e92/
+# import.json "gltf_to_car"): axes glTF (x left, y up, z forward) -> (x forward, y left, z up), uniform scale
+# 0.9106 = real E92 wheelbase 2.761 m, origin on the ground between the axles on the centre line. Same frame as
+# the studio's rig.json, so motion clips authored there line up with this cockpit.
+GLTF_TO_CAR = np.array([[0.0, 0.0, 0.910602, 0.349436],
+                        [0.910602, 0.0, 0.0, 0.302278],
+                        [0.0, 0.910602, 0.0, 0.608519],
+                        [0.0, 0.0, 0.0, 1.0]])
 
 PARTS = {
     "steering_wheel": ["int_sw_leather", "int_sw_plastic", "int_sw_plastic_smooth", "int_sw_stitch",
@@ -38,31 +42,41 @@ PARTS = {
 # Visual-only reference of the interior (dash, seats, carpet), for checking the boxes below.
 INTERIOR = ["int_plastic_smooth_dash", "int_leather", "int_hard_plastic", "int_carpet", "int_floor_mats", "int_footrest"]
 
-# Coarse collision boxes, car frame: name -> (centre, half sizes, euler). Read off the
-# interior height profile; tune against interior_ref in the viewer.
+# Coarse collision boxes, car frame (studio frame): name -> (centre, half sizes, euler). Read off the
+# interior height profile (in the former 0.894-scale frame, mapped here); seat + backrest = the studio rig's
+# cushion / backrest boxes (rig.json "seat", before the fore/aft adjustment SEAT_FORWARD).
 BOXES = {
-    "floor":       ((0.15, 0.0, 0.18), (0.95, 0.75, 0.02), (0, 0, 0)),
-    "seat":        ((-0.08, 0.36, 0.36), (0.26, 0.26, 0.06), (0, -0.12, 0)),
-    "backrest":    ((-0.42, 0.36, 0.76), (0.06, 0.26, 0.32), (0, -0.35, 0)),
-    "dashboard":   ((0.75, 0.0, 0.76), (0.2, 0.72, 0.14), (0, 0, 0)),
-    "console":     ((0.12, 0.0, 0.36), (0.45, 0.1, 0.16), (0, 0, 0)),
-    "door":        ((0.2, 0.76, 0.55), (0.6, 0.03, 0.35), (0, 0, 0)),
-    "firewall":    ((1.02, 0.36, 0.42), (0.03, 0.3, 0.24), (0, 0, 0)),
+    "floor":       ((0.0698, 0.0, 0.1833), (0.9676, 0.7639, 0.0204), (0, 0, 0)),
+    "seat":        ((-0.1184, 0.3642, 0.3642), (0.2368, 0.2185, 0.0364), (0, -0.12, 0)),
+    "backrest":    ((-0.4007, 0.3642, 0.6374), (0.0455, 0.2185, 0.2914), (0, -0.34, 0)),
+    "dashboard":   ((0.681, 0.0, 0.7741), (0.2037, 0.7334, 0.1426), (0, 0, 0)),
+    "console":     ((0.0393, 0.0, 0.3667), (0.4584, 0.1019, 0.163), (0, 0, 0)),
+    "door":        ((0.1208, 0.7741, 0.5602), (0.6111, 0.0306, 0.3565), (0, 0, 0)),
+    "firewall":    ((0.956, 0.3667, 0.4278), (0.0306, 0.3056, 0.2445), (0, 0, 0)),
 }
 
 # Half-spaces that keep the arms inside the cabin (planes: cheap vs. capsules). Car frame,
 # (point, normal into the cabin). Measured on the interior mesh on the driver side: door trim
-# y~0.70 (armrest to 0.56), dash x~0.54 (instrument hood to 0.43), headliner z~1.09.
+# y~0.71 (armrest to 0.57), dash x~0.47 (instrument hood to 0.36), headliner z~1.11.
 # Collision bit 2: arm capsules have contype 2, hand capsules 3, nothing else sees these.
 ARM_PLANES = {
-    "door":      ((0.0, 0.66, 0.0), (0, -1, 0)),
-    "passenger": ((0.0, -0.40, 0.0), (0, 1, 0)),
-    "dash":      ((0.50, 0.0, 0.0), (-1, 0, 0)),
-    "roof":      ((0.0, 0.0, 1.08), (0, 0, -1)),
+    "door":      ((0.0, 0.6723, 0.0), (0, -1, 0)),
+    "passenger": ((0.0, -0.4074, 0.0), (0, 1, 0)),
+    "dash":      ((0.4263, 0.0, 0.0), (-1, 0, 0)),
+    "roof":      ((0.0, 0.0, 1.1001), (0, 0, -1)),
 }
 
+# Control geometry of the studio rig (motion_studio/assets/car/bmw_m3_e92/rig.json, same mesh and frame):
+# hinge pivots, column axis and rim radius are taken from there instead of being estimated from the mesh, so the
+# levers swing exactly as in the studio. Pedal pivots: only x / z matter (hinges about y).
+RIG_PIVOTS = {"steering_wheel": (0.2919, 0.3638, 0.8425), "clutch_pedal": (0.8195, 0.4922, 0.7012),
+              "brake_pedal": (0.8195, 0.3753, 0.7012), "gas_pedal": (0.815, 0.2589, 0.2185),
+              "shifter": (0.2459, -0.0097, 0.4735), "handbrake": (-0.0911, 0.0637, 0.4553)}
+RIG_STEER_AXIS = (-0.9368, 0.0, 0.3499)   # points from the wheel towards the driver
+RIG_RIM = (0.1703, 0.0164)                 # rim radius (tube centre), tube radius
+
 # Joints: hinge range (rad), spring stiffness (Nm/rad), damping. Calibration knobs.
-STEER_RANGE = 4.7   # ~1.5 turns each way
+STEER_RANGE = 7.85  # 2.5 turns lock to lock, as the studio rig
 # Parked car, power steering on: ~3 Nm to turn. Without it the wheel followed palm pressure
 # alone; with it, turning pays off only with a firm grip.
 STEER_FRICTION = 3.0
@@ -77,55 +91,50 @@ STEER_FRICTION = 3.0
 PEDAL_ARMATURE = 0.1
 PEDALS = {  # name: (range, preload rad, friction N, [(travel fraction, pad force N), ...])
     # diaphragm clutch: rises, drops past the over-centre point, rises again at the floor stop
-    "clutch_pedal": ((-0.4, 0.0), 0.05, 5, [(0.0, 40), (0.35, 110), (0.75, 70), (1.0, 90)]),
+    "clutch_pedal": ((-0.27, 0.0), 0.05, 5, [(0.0, 40), (0.35, 110), (0.75, 70), (1.0, 90)]),
     # brake: soft free travel (servo), then progressive as the pads bite
-    "brake_pedal": ((-0.25, 0.0), 0.05, 3, [(0.0, 15), (0.3, 40), (0.7, 150), (1.0, 500)]),
+    "brake_pedal": ((-0.22, 0.0), 0.05, 3, [(0.0, 15), (0.3, 40), (0.7, 150), (1.0, 500)]),
     # throttle (drive-by-wire): linear 20 -> 45 N; preload = travel * F0 / (F1 - F0) keeps it linear
     "gas_pedal": ((0.0, 0.3), 0.24, 3, [(0.0, 20), (0.5, 32.5), (1.0, 45)]),
 }
-# Shifter (rad; +select = knob towards the passenger, +gear = knob forward). H pattern
-# 1-2 | 3-4 | 5-6 | R, gears forward/back. Gates: a pin under the pivot runs in a slotted plate
+# Shifter (rad; +select = knob towards the passenger, +gear = knob forward). H pattern of the studio rig
+# (rig.json gear.gears, side -1 = +select): R | 1-2 | 3-4 | 5-6 from the passenger side, R forward. Gates: a pin under the pivot runs in a slotted plate
 # (explicit contact pairs, nothing else collides with them). Feel along the gear axis:
 # polynomial spring -(k q + b q^3) with b < 0 = centring force that peaks (synchro) and turns
 # into a pull into the gear before the stop (detent). Select: progressive spring (R lockout).
-SHIFT_GEAR_RANGE = 0.25            # stop = gear engaged
-SHIFT_GATES = {-0.2: (1, -1), 0.0: (1, -1), 0.2: (1, -1), 0.4: (-1,)}   # select angle: gear sides
+SHIFT_GEAR_RANGE = 0.3             # stop = gear engaged (studio fore_angle)
+SHIFT_GATES = {-0.22: (1, -1), 0.0: (1, -1), 0.22: (1, -1), 0.44: (1,)}  # select angle: gear sides (studio gate_angle)
 SHIFT_SELECT_RANGE = (min(SHIFT_GATES), max(SHIFT_GATES))   # neutral channel ends at the outer gates
 SHIFT_SLOT = 0.05                  # rad, half width of every slot (gates and neutral channel)
 SHIFT_PIN = (0.10, 0.003)          # pin depth below the pivot, radius (m)
-SHIFT_GEAR_SPRING = (39.0, -806.0) # k, b: synchro peak ~3 Nm at 0.13 rad, zero at 0.22 rad
+SHIFT_GEAR_SPRING = (39.0, -560.0) # k, b: synchro peak ~4 Nm at 0.15 rad, zero at 0.26 rad (stop 0.3)
 SHIFT_SELECT_SPRING = (2.0, 30.0)  # k, b: 0.6 Nm at the 5/6 gate, 2.7 Nm at R
+# R lockout: the progressive spring alone let a push into the 1-2 slot overshoot into R (lever at select 0.40 rad in
+# about half of the failed shifts to 1, even with the encoder's latents) -> extra spring (deadband tendon) beyond 1-2
+SHIFT_R_LOCKOUT = (0.28, 30.0)     # rad (slot 1-2 ends at 0.27), Nm/rad: +3.3 Nm at the R slot entry (0.39)
 # Reflected inertia of knob + linkage (kgm^2, ~2 kg at the knob): with a bare 0.3 kg lever a few
 # Nm of hand torque punch through the gate contacts and the gear stop (solref acts on accelerations).
 SHIFT_ARMATURE = 0.03
 # Handbrake: pulling lifts the handle = negative rotation about +y. frictionloss holds the
 # lever where it is left, standing in for the ratchet (push down to release).
-HANDBRAKE_RANGE = (-0.5, 0.0)
+HANDBRAKE_RANGE = (-0.4, 0.0)  # studio travel
 HANDBRAKE_FRICTION = 4.0  # Nm
 
 # Driver seat fore/aft adjustment (m, +forward). The model's seat sits far back: with 0 the
 # MoBL arm only reaches the rim fully stretched. Moves the seat boxes and the seat mesh.
-SEAT_FORWARD = 0.18
-SEAT_REGION = ((-0.8, 0.3), (0.08, 0.66), (0.2, 1.25))  # car frame x, y, z: faces of the driver seat
+SEAT_FORWARD = 0.2  # studio seat rail (rig.json seat.adjust_x): further back the left foot misses the pressed clutch
+SEAT_REGION = ((-0.898, 0.223), (0.081, 0.672), (0.204, 1.273))  # car frame x, y, z: faces of the driver seat
 SEAT_SOURCES = ("int_leather", "int_hard_plastic")
 
 
 def load_world(scene):
-    """node name -> mesh in car frame (scaled, rotated, origin at car centre on ground)."""
+    """node name -> mesh in the studio car frame (GLTF_TO_CAR)."""
     meshes = {}
     for node in scene.graph.nodes_geometry:
         T, g = scene.graph[node]
         m = scene.geometry[g].copy()
-        m.apply_transform(T)
-        m.vertices = (m.vertices @ R.T) * SCALE
+        m.apply_transform(GLTF_TO_CAR @ T)
         meshes[node] = m
-    allv = np.vstack([m.vertices for m in meshes.values()])
-    lo, hi = allv.min(0), allv.max(0)
-    # lateral centre from the four tyres (mirrors make the bbox asymmetric)
-    tyres = np.vstack([m.vertices for n, m in meshes.items() if n.startswith("tyre_") and len(m.faces) == 2592])
-    origin = np.array([(lo[0] + hi[0]) / 2, (tyres[:, 1].min() + tyres[:, 1].max()) / 2, lo[2]])
-    for m in meshes.values():
-        m.vertices -= origin
     return meshes
 
 
@@ -148,7 +157,9 @@ def pivots(parts, meshes):
     out["handbrake"] = np.array([rear[:, 0].mean(), rear[:, 1].mean(), rear[:, 2].min()])
     for p in ("blinker_stalk", "wiper_stalk"):
         out[p] = parts[p].vertices.mean(0)
-    return out, axis, rim
+    for p, v in RIG_PIVOTS.items():  # studio rig wins (the estimates above agree to <1 cm for wheel / gas pedal)
+        out[p] = np.array(v)
+    return out, np.array(RIG_STEER_AXIS), rim
 
 
 FOOT_BALL_DEPTH = 0.03  # m, MTP joint centre above the sole (myoLeg toes body origin)
@@ -173,8 +184,9 @@ def grip_points(parts):
     }
 
 
-def rim_capsules(centre, axis, rim, n=16):
-    """Steering wheel rim as a ring of capsules (a mesh hull would be a solid disc)."""
+def rim_capsules(centre, axis, rim, rc_rig=None, tube_rig=None, n=16):
+    """Steering wheel rim as a ring of capsules (a mesh hull would be a solid disc). rc_rig / tube_rig override
+    the radii measured from the mesh."""
     d = rim - centre
     h = d @ axis
     d -= np.outer(h, axis)
@@ -188,6 +200,9 @@ def rim_capsules(centre, axis, rim, n=16):
     thick = [np.ptp(h[sector == k]) for k in range(36) if (sector == k).sum() > 10]
     tube = min(0.02, float(np.median(thick)) / 2)
     rc = r_out - tube
+    if rc_rig is not None:
+        print(f"rim from mesh: radius {rc:.4f} tube {tube:.4f}; using the rig's {rc_rig} / {tube_rig}")
+        rc, tube = rc_rig, tube_rig
     u = np.cross(axis, [0, 0, 1.0]); u /= np.linalg.norm(u)
     w = np.cross(axis, u)
     a = np.linspace(0, 2 * np.pi, n + 1)
@@ -260,9 +275,12 @@ def main():
         "<!-- generated by extract_cockpit.py; mesh: 2010 BMW M3 (E92) by ilvskf, CC BY 4.0 -->\n"
         f"<mujocoinclude>\n  <asset>\n{assets}\n  </asset>\n"
         f"  <contact>  <!-- shifter gates; the plate is welded to the car = the shifter's parent -->\n{pairs}\n  </contact>\n"
+        "  <tendon>  <!-- R lockout: stiff spring from the 1-2 slot's outer edge on (deadband below), R needs a firm push -->\n"
+        f'    <fixed name="shifter_r_lockout" stiffness="{SHIFT_R_LOCKOUT[1]}" springlength="-1 {SHIFT_R_LOCKOUT[0]}">'
+        '<joint joint="shifter_select" coef="1"/></fixed>\n  </tendon>\n'
         "</mujocoinclude>\n")
 
-    caps, tube, rc = rim_capsules(np.zeros(3), axis, rim - piv["steering_wheel"])
+    caps, tube, rc = rim_capsules(np.zeros(3), axis, rim - piv["steering_wheel"], *RIG_RIM)
     grip = grip_points(parts)
     gsite = lambda n: f'    <site name="grip_{n}" pos="{f3(grip[n])}" size="0.01" group="4" rgba="0 1 0 1"/>'
     # Groups: 0 = seen by vision cameras + viewer, 1 = viewer only, 4 = hidden collision proxies.

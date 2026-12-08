@@ -12,26 +12,28 @@
     <compiler meshdir='../../../../simhive/uitb_sim/' texturedir='../../../../simhive/uitb_sim/'/>
 
     <worldbody>
-        <!-- Rigid upper body (thorax origin = sternal notch, no lumbar joint) with both MoBL arms,
-             reclined 0.25 rad (14 deg) so the back lies on the backrest. -->
-        <body name="full_body" pos="0 0 1" euler="0 -0.25 0">
+        <!-- Rigid upper body (thorax origin = sternal notch, no lumbar joint) with both MoBL arms. Placed like the
+             Myo Driver Studio driver (myofullbody, same bones): clavicles on the studio's mean shoulder-girdle pose
+             over all fahren_* clips, reclined 0.309 rad (18 deg); its mean yaw / roll (-3 / 0.3 deg) dropped. -->
+        <body name="full_body" pos="-0.0944 0 1.0166" euler="0 -0.3094 0">
           <include file="../../../../simhive/driver/mobl_arms_bimanual_body.xml"/>
           <!-- eye 0.2 m above the notch, moves with the torso; quat keeps the gaze level (neck compensates the recline) -->
-          <body name="fixed-eye" pos="0 0 0.2" quat="-0.560776 -0.101414 0.361676 0.737859">
+          <body name="fixed-eye" pos="0 0 0.2" quat="-0.571269 -0.079458 0.344864 0.740545">
             <geom name="fixed-eye" quat="0.7106 0.25537 0.616985 0.221728" type="mesh" rgba="1 1 1 0" mesh="eye"/>
             <camera name="fixed-eye" pos="0 0 0" fovy="75"/>
           </body>
         </body>
 
-        <!-- Pelvis welded to the seat (no joint): origin = ASIS midpoint, 0.43 m below / 0.02 m in front of the
-             notch along the reclined torso; pitch -0.35 = seated posterior tilt. -->
-        <body name="seat_pelvis" pos="0.126 0 0.588" euler="0 -0.35 1.5708">
+        <!-- Pelvis welded to the seat (no joint): pose of the studio driver's pelvis (hip-joint centre = the rig's
+             H-point incl. the 0.20 m seat rail), pitch -0.30 = seated posterior tilt. -->
+        <body name="seat_pelvis" pos="0.13062 0 0.58659" euler="0 -0.3 1.5708">
           <include file="../../../../simhive/myo_sim/myo_sim/models/leg/assets/myolegs_chain.xml"/>
         </body>
 
-        <!-- Car frame: x forward, y left, z up, origin = car centre on the ground. Placed so the ischia rest
-             ~2 cm (soft tissue) above the seat box and sacrum + upper back on the backrest. Fixed for now. -->
-        <body name="car" pos="0.086 -0.36 0.012">
+        <!-- Car frame = the studio's (motion_studio/assets/car/bmw_m3_e92/rig.json): x forward, y left, z up,
+             origin on the ground between the axles. Placed so the hip-joint centre sits on the rig's H-point
+             (car frame -0.1548 + 0.20 seat rail, 0.3642, 0.4826). Fixed for now. -->
+        <body name="car" pos="0.054924 -0.36425 0.012351">
           <include file="../../../../simhive/car/cockpit_body.xml"/>
           <!-- visual-only interior for renders; drop this line for training -->
           <include file="../../../../simhive/car/cockpit_interior.xml"/>

@@ -23,4 +23,7 @@
     <pair geom1="shifter_pin" geom2="shifter_gate7" condim="1" solref="0.008 1"/>
     <pair geom1="shifter_pin" geom2="shifter_gate8" condim="1" solref="0.008 1"/>
   </contact>
+  <tendon>  <!-- R lockout: stiff spring from the 1-2 slot's outer edge on (deadband below), R needs a firm push -->
+    <fixed name="shifter_r_lockout" stiffness="30.0" springlength="-1 0.28"><joint joint="shifter_select" coef="1"/></fixed>
+  </tendon>
 </mujocoinclude>
