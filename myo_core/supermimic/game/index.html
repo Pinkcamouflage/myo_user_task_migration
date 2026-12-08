@@ -1,0 +1,531 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Myo Driver</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #9fc3e0; font-family: system-ui, sans-serif; }
+  canvas { display: block; }
+  .panel { position: absolute; background: rgba(16, 20, 24, .78); color: #e8e8e8; border-radius: 10px;
+    padding: 10px 14px; font-size: 13px; line-height: 1.55; pointer-events: none; }
+  #hud { left: 14px; bottom: 14px; min-width: 300px; }
+  #hud .big { font-size: 40px; font-weight: 650; line-height: 1; }
+  #hud .big small { font-size: 14px; font-weight: 400; color: #aab; }
+  #hud .gear { float: right; font-size: 34px; font-weight: 650; border: 2px solid #667; border-radius: 8px;
+    padding: 0 12px; margin-left: 14px; }
+  #hud .gear.wrong { border-color: #d39a00; }
+  .bar { display: inline-block; width: 150px; height: 8px; background: #333; border-radius: 4px;
+    vertical-align: middle; overflow: hidden; }
+  .bar span { display: block; height: 100%; }
+  .lbl { display: inline-block; width: 70px; color: #aab; }
+  #help { right: 14px; top: 14px; }
+  #help b { display: inline-block; min-width: 22px; text-align: center; background: #334; border-radius: 4px;
+    margin-right: 4px; }
+  #msg { left: 50%; top: 14px; transform: translateX(-50%); font-size: 15px; display: none; }
+  #gate { right: 14px; bottom: 14px; padding: 8px; }
+  .tag { display: inline-block; padding: 1px 8px; border-radius: 5px; font-weight: 600; margin-top: 4px; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "/three/build/three.module.js", "three/addons/": "/three/examples/jsm/" } }
+</script>
+</head>
+<body>
+<div id="hud" class="panel">lade …</div>
+<div id="help" class="panel">
+  <div><b>W</b> Ziel +20 km/h &nbsp; <b>S</b> Ziel −20 km/h</div>
+  <div>unter 0: rückwärts &nbsp; <b>A</b> <b>D</b> lenken</div>
+  <div><b>V</b> Kamera &nbsp; <b>R</b> neu starten &nbsp; <b>M</b> Ton</div>
+  <div id="cam" style="color:#aab"></div>
+</div>
+<div id="msg" class="panel"></div>
+<div id="gate" class="panel"><canvas id="gatec" width="120" height="120"></canvas></div>
+<script type="module">
+import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+
+const $ = (id) => document.getElementById(id);
+const GEARS = ["1", "2", "3", "4", "5", "6", "R", "N"];
+const CAR = "/assets/car/bmw_m3_e92/";
+const SEAT_X = 0.2;  // seat rail (rig.json adjust_x)
+
+// ------------------------------------------------------------------ renderer, sky, light
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(1);  // the sim shares this GPU: keep the drawing cheap
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const SKY = 0xa9cbe6;
+scene.background = new THREE.Color(SKY);
+scene.fog = new THREE.Fog(SKY, 120, 900);
+const camera = new THREE.PerspectiveCamera(55, 1, 0.05, 3000);
+camera.up.set(0, 0, 1);
+scene.add(new THREE.HemisphereLight(0xdfefff, 0x4a5a35, 1.4));
+// GI stand-in: image-based light from a prefiltered room (no occlusion, so it also reaches into the footwell)
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.8;
+const sun = new THREE.DirectionalLight(0xfff3dd, 2.4);
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+Object.assign(sun.shadow.camera, { left: -25, right: 25, top: 25, bottom: -25, near: 1, far: 200 });
+scene.add(sun, sun.target);
+function resize() {
+  renderer.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+}
+addEventListener("resize", resize);
+resize();
+
+// ------------------------------------------------------------------ landscape (seeded, so every run looks the same)
+let seed = 7;
+const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+function canvasTex(size, draw, rep) {
+  const c = document.createElement("canvas");
+  c.width = c.height = size;
+  draw(c.getContext("2d"), size);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(rep, rep);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+const noise = (g, s, base, spread, n) => {
+  g.fillStyle = base; g.fillRect(0, 0, s, s);
+  for (let i = 0; i < n; i++) {
+    const v = Math.floor((rnd() - 0.5) * spread);
+    g.fillStyle = `rgba(${v > 0 ? 255 : 0},${v > 0 ? 255 : 0},${v > 0 ? 200 : 0},${Math.abs(v) / 255})`;
+    g.fillRect(rnd() * s, rnd() * s, 1 + rnd() * 3, 1 + rnd() * 3);
+  }
+};
+const W = 4000;
+const grass = new THREE.Mesh(new THREE.PlaneGeometry(W, W),
+  new THREE.MeshStandardMaterial({ map: canvasTex(256, (g, s) => noise(g, s, "#5f8a3a", 90, 9000), W / 6), roughness: 1 }));
+grass.receiveShadow = true;
+grass.position.z = -0.08;  // depth precision far out: asphalt and lines must not fight with the grass
+scene.add(grass);
+const asphaltMat = new THREE.MeshStandardMaterial({
+  map: canvasTex(256, (g, s) => noise(g, s, "#4a4c50", 60, 12000), 1), roughness: 0.9 });
+const lineMat = new THREE.MeshStandardMaterial({ color: 0xf2f2f2, roughness: 0.6 });
+const roads = [];  // [x0, y0, x1, y1, half width] for the tree exclusion
+function road(x0, y0, x1, y1, hw) {
+  const L = Math.hypot(x1 - x0, y1 - y0), a = Math.atan2(y1 - y0, x1 - x0);
+  const mat = asphaltMat.clone();
+  mat.map = asphaltMat.map.clone(); mat.map.repeat.set(L / 8, 2 * hw / 8); mat.map.needsUpdate = true;
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(L, 2 * hw), mat);
+  m.position.set((x0 + x1) / 2, (y0 + y1) / 2, 0.01);
+  m.rotation.z = a;
+  m.receiveShadow = true;
+  scene.add(m);
+  const dash = new THREE.InstancedMesh(new THREE.PlaneGeometry(3, 0.15), lineMat, Math.floor(L / 9));
+  const side = new THREE.InstancedMesh(new THREE.PlaneGeometry(L, 0.15), lineMat, 2);
+  const M = new THREE.Matrix4(), q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), a);
+  for (let i = 0; i < dash.count; i++) {
+    const s = (i * 9 + 4.5) / L;
+    dash.setMatrixAt(i, M.compose(new THREE.Vector3(x0 + s * (x1 - x0), y0 + s * (y1 - y0), 0.02), q, new THREE.Vector3(1, 1, 1)));
+  }
+  for (const k of [-1, 1]) {
+    const o = new THREE.Vector3(-Math.sin(a), Math.cos(a), 0).multiplyScalar(k * (hw - 0.3));
+    side.setMatrixAt((k + 1) / 2, M.compose(new THREE.Vector3((x0 + x1) / 2 + o.x, (y0 + y1) / 2 + o.y, 0.02), q, new THREE.Vector3(1, 1, 1)));
+  }
+  scene.add(dash, side);
+  roads.push([x0, y0, x1, y1, hw]);
+  // reflector posts every 25 m on both sides: speed is easy to see
+  const post = new THREE.InstancedMesh(new THREE.BoxGeometry(0.12, 0.12, 1.0), new THREE.MeshStandardMaterial({ color: 0xffffff }), 2 * Math.floor(L / 25));
+  const band = new THREE.InstancedMesh(new THREE.BoxGeometry(0.13, 0.13, 0.18), new THREE.MeshStandardMaterial({ color: 0x111111 }), post.count);
+  let n = 0;
+  for (let s = 0; s + 25 <= L; s += 25) for (const k of [-1, 1]) {
+    const px = x0 + (s / L) * (x1 - x0) - Math.sin(a) * k * (hw + 1.2), py = y0 + (s / L) * (y1 - y0) + Math.cos(a) * k * (hw + 1.2);
+    post.setMatrixAt(n, M.compose(new THREE.Vector3(px, py, 0.5), q, new THREE.Vector3(1, 1, 1)));
+    band.setMatrixAt(n++, M.compose(new THREE.Vector3(px, py, 0.85), q, new THREE.Vector3(1, 1, 1)));
+  }
+  post.castShadow = true;
+  scene.add(post, band);
+}
+// test pad around the start + roads out of it in all four directions and a ring road
+const pad = new THREE.Mesh(new THREE.PlaneGeometry(140, 140), (() => {
+  const m = asphaltMat.clone(); m.map = asphaltMat.map.clone(); m.map.repeat.set(16, 16); m.map.needsUpdate = true; return m;
+})());
+pad.position.set(30, 0, 0.008);
+pad.receiveShadow = true;
+scene.add(pad);
+const padLines = new THREE.GridHelper(140, 14, 0xdddddd, 0xdddddd);
+padLines.rotation.x = Math.PI / 2; padLines.position.set(30, 0, 0.015);
+padLines.material.transparent = true; padLines.material.opacity = 0.35;
+scene.add(padLines);
+road(100, 0, 1400, 0, 4.5);
+road(-40, 0, -1400, 0, 4.5);
+road(30, 70, 30, 1400, 4.5);
+road(30, -70, 30, -1400, 4.5);
+const R0 = 700, NR = 48;
+for (let i = 0; i < NR; i++) {
+  const a0 = (i / NR) * 2 * Math.PI, a1 = ((i + 1) / NR) * 2 * Math.PI;
+  road(30 + R0 * Math.cos(a0), R0 * Math.sin(a0), 30 + R0 * Math.cos(a1), R0 * Math.sin(a1), 4.5);
+}
+function nearRoad(x, y, m) {
+  if (Math.abs(x - 30) < 70 + m && Math.abs(y) < 70 + m) return true;
+  for (const [x0, y0, x1, y1, hw] of roads) {
+    const dx = x1 - x0, dy = y1 - y0, L2 = dx * dx + dy * dy;
+    const t = Math.max(0, Math.min(1, ((x - x0) * dx + (y - y0) * dy) / L2));
+    if (Math.hypot(x - x0 - t * dx, y - y0 - t * dy) < hw + m) return true;
+  }
+  return false;
+}
+// trees (two kinds), bushes, rocks
+function scatter(geo, mat, n, rmin, rmax, scale, z, margin) {
+  const im = new THREE.InstancedMesh(geo, mat, n);
+  const M = new THREE.Matrix4(), q = new THREE.Quaternion();
+  let k = 0;
+  while (k < n) {
+    const r = rmin + Math.sqrt(rnd()) * (rmax - rmin), a = rnd() * 2 * Math.PI;
+    const x = 30 + r * Math.cos(a), y = r * Math.sin(a);
+    if (nearRoad(x, y, margin)) continue;
+    const s = scale[0] + rnd() * (scale[1] - scale[0]);
+    q.setFromAxisAngle(new THREE.Vector3(0, 0, 1), rnd() * 6.28);
+    im.setMatrixAt(k++, M.compose(new THREE.Vector3(x, y, z * s), q, new THREE.Vector3(s, s, s)));
+  }
+  im.castShadow = true;
+  scene.add(im);
+  return im;
+}
+const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5b4030, roughness: 1 });
+const fir = new THREE.Group();
+const firGeo = new THREE.ConeGeometry(1.8, 6, 7); firGeo.rotateX(Math.PI / 2); firGeo.translate(0, 0, 2.2);
+const trGeo = new THREE.CylinderGeometry(0.22, 0.3, 2, 6); trGeo.rotateX(Math.PI / 2); trGeo.translate(0, 0, -1.5);
+const leafGeo = new THREE.IcosahedronGeometry(2.4, 0); leafGeo.translate(0, 0, 1.5);
+const N_TREE = 2600;
+seed = 11;
+scatter(firGeo, new THREE.MeshStandardMaterial({ color: 0x2f5a2e, roughness: 1, flatShading: true }), N_TREE, 15, 1800, [0.7, 1.6], 2.5, 8);
+seed = 11;
+scatter(trGeo, trunkMat, N_TREE, 15, 1800, [0.7, 1.6], 2.5, 8);
+seed = 23;
+scatter(leafGeo, new THREE.MeshStandardMaterial({ color: 0x4f7f34, roughness: 1, flatShading: true }), 1500, 15, 1800, [0.6, 1.3], 2.0, 8);
+seed = 23;
+scatter(trGeo, trunkMat, 1500, 15, 1800, [0.6, 1.3], 2.0, 8);
+seed = 31;
+scatter(new THREE.IcosahedronGeometry(0.9, 0), new THREE.MeshStandardMaterial({ color: 0x5d8d3c, flatShading: true }), 2500, 8, 1500, [0.4, 1.0], 0.3, 4);
+seed = 41;
+scatter(new THREE.DodecahedronGeometry(0.7, 0), new THREE.MeshStandardMaterial({ color: 0x8a8780, flatShading: true }), 900, 8, 1500, [0.3, 1.4], 0.2, 3);
+// hills on the horizon
+seed = 51;
+const hillMat = new THREE.MeshStandardMaterial({ color: 0x6f8f52, flatShading: true, roughness: 1 });
+for (let i = 0; i < 40; i++) {
+  const a = rnd() * 6.28, r = 1900 + rnd() * 600, h = 60 + rnd() * 160;
+  const g = new THREE.ConeGeometry(200 + rnd() * 250, h, 9); g.rotateX(Math.PI / 2);
+  const m = new THREE.Mesh(g, hillMat); m.position.set(30 + r * Math.cos(a), r * Math.sin(a), h / 2 - 5); scene.add(m);
+}
+// a few houses near the pad
+seed = 61;
+for (let i = 0; i < 14; i++) {
+  const a = rnd() * 6.28, r = 130 + rnd() * 260, x = 30 + r * Math.cos(a), y = r * Math.sin(a);
+  if (nearRoad(x, y, 12)) continue;
+  const w = 8 + rnd() * 6, d = 7 + rnd() * 4, h = 3 + rnd() * 3;
+  const house = new THREE.Group();
+  const wall = new THREE.Mesh(new THREE.BoxGeometry(w, d, h), new THREE.MeshStandardMaterial({ color: [0xe8dcc4, 0xd9c7a7, 0xf0ece4][i % 3] }));
+  wall.position.z = h / 2; wall.castShadow = true;
+  const roofG = new THREE.CylinderGeometry(d * 0.62, d * 0.62, w + 0.6, 3, 1); roofG.rotateZ(Math.PI / 2);
+  const roof = new THREE.Mesh(roofG, new THREE.MeshStandardMaterial({ color: 0x9c3b2a, flatShading: true }));
+  roof.rotation.x = Math.PI / 2 * 0; roof.position.z = h + d * 0.3; roof.rotation.x = Math.PI / 6 + Math.PI / 2 * 0;
+  house.add(wall, roof);
+  house.position.set(x, y, 0); house.rotation.z = rnd() * 6.28;
+  scene.add(house);
+}
+
+// ------------------------------------------------------------------ the car frame: driver bodies + car under carRoot
+const carRoot = new THREE.Group();
+scene.add(carRoot);
+const footLight = new THREE.PointLight(0xfff1e0, 1.5, 1.6, 1.5);  // fill light in the footwell (no shadows)
+footLight.position.set(0.55, 0.35, 0.55);
+carRoot.add(footLight);
+const bodies = [];
+const trail = { pts: [], line: new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffcc33 })) };
+trail.line.position.z = 0.03;
+scene.add(trail.line);
+const carParts = { cut: [], wheels: {} };
+const HIDE = new Set(["steering_wheel", "pedal_gas", "pedal_brake", "pedal_clutch", "gear_lever", "handbrake"]);  // simulated ones
+
+async function loadModel() {
+  const model = await (await fetch("/api/model")).json();
+  for (let i = 0; i < model.bodies.length; i++) { const g = new THREE.Group(); carRoot.add(g); bodies.push(g); }
+  const geo = {};
+  let done = 0;
+  const one = async (id) => {
+    const buf = await (await fetch(`/api/mesh/${id}`)).arrayBuffer();
+    const [nv, nf] = new Uint32Array(buf, 0, 2);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(buf, 8, nv * 3), 3));
+    g.setIndex(new THREE.BufferAttribute(new Uint32Array(buf, 8 + nv * 12, nf * 3), 1));
+    g.computeVertexNormals();
+    geo[id] = g;
+    $("hud").textContent = `lade Skelett ${++done}/${model.meshes.length} …`;
+  };
+  for (let k = 0; k < model.meshes.length; k += 8) await Promise.all(model.meshes.slice(k, k + 8).map(one));
+  const MAT = { bone: new THREE.MeshStandardMaterial({ color: 0xece6da, roughness: 0.6 }),
+    cockpit: new THREE.MeshStandardMaterial({ color: 0x2a2b2e, roughness: 0.5, metalness: 0.3 }) };
+  for (const gm of model.geoms) {
+    const mesh = new THREE.Mesh(geo[gm.mesh], MAT[gm.kind]);
+    mesh.position.set(...gm.pos);
+    mesh.quaternion.set(gm.quat[1], gm.quat[2], gm.quat[3], gm.quat[0]);
+    mesh.castShadow = true;
+    bodies[gm.body].add(mesh);
+  }
+}
+async function loadCar() {
+  const imp = await (await fetch(CAR + "import.json")).json();
+  const M = imp.gltf_to_car;
+  const frame = () => { const G = new THREE.Group(); G.matrixAutoUpdate = false; G.matrix.set(...M[0], ...M[1], ...M[2], ...M[3]); return G; };
+  const gltf = await new Promise((res, rej) => new GLTFLoader().load(CAR + imp.web.glb, res,
+    (e) => { if (e.total) $("hud").textContent = `lade Auto ${(e.loaded / 1e6).toFixed(0)}/${(e.total / 1e6).toFixed(0)} MB …`; }, rej));
+  const sanitize = (n) => n.replace(/\s/g, "_").replace(/[\[\].:\/]/g, "");
+  const label = {};
+  for (const [n, lab] of Object.entries(imp.web.node_part)) label[sanitize(n)] = lab;
+  const statik = frame(); carRoot.add(statik);
+  const seat = new THREE.Group(); seat.position.x = SEAT_X; const seatF = frame(); seat.add(seatF); carRoot.add(seat);
+  for (const [wn, w] of Object.entries(imp.wheels)) {  // steer (z) -> spin (y) about the wheel centre
+    const steer = new THREE.Group(); steer.position.set(...w.center);
+    const spin = new THREE.Group(); steer.add(spin);
+    const f = frame(); const off = new THREE.Group(); off.position.set(-w.center[0], -w.center[1], -w.center[2]); off.add(f); spin.add(off);
+    const fs = frame(); const offS = new THREE.Group(); offS.position.copy(off.position); offS.add(fs); steer.add(offS);  // calipers: steer, no spin
+    carRoot.add(steer);
+    carParts.wheels[wn] = { steer, spin, frame: f, steerFrame: fs, r: w.radius, front: w.steer };
+  }
+  for (const node of [...gltf.scene.children]) {
+    const lab = label[node.name] || label[sanitize(node.name)] || "body";
+    node.traverse((o) => { if (o.isMesh) { o.castShadow = true; } });
+    const wm = lab.match(/^wheel_(\w\w)_(\w+)/);
+    if (HIDE.has(lab)) continue;
+    if (wm) carParts.wheels[wm[1]][wm[2] === "steer" ? "steerFrame" : "frame"].add(node);
+    else if (lab === "seat") seatF.add(node);
+    else {
+      statik.add(node);
+      if (lab.endsWith("_left") || lab.endsWith("_roof")) carParts.cut.push(node);
+    }
+  }
+}
+
+// ------------------------------------------------------------------ cameras
+const CAMS = [
+  { name: "Verfolger", pos: [-7.0, 0, 2.4], look: [2.0, 0, 0.8], cut: false },
+  { name: "Fahrer von der Seite (aufgeschnitten)", pos: [0.3, 3.0, 1.2], look: [0.25, 0.35, 0.75], cut: true },
+  { name: "Fußraum", pos: [0.15, 1.7, 0.75], look: [0.7, 0.45, 0.45], cut: true },
+  { name: "Cockpit", pos: [-0.75, 0.0, 1.45], look: [0.6, 0.3, 0.75], cut: false },
+  { name: "Vogelperspektive", pos: [-16, -16, 14], look: [3, 0, 0], cut: false },
+];
+let camI = 0;
+const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
+let camInit = false;
+function setCut(cut) { carParts.cut.forEach((n) => (n.visible = !cut)); }
+function updateCamera(dt) {
+  const C = CAMS[camI];
+  const p = new THREE.Vector3(...C.pos).applyMatrix4(carRoot.matrixWorld);
+  const l = new THREE.Vector3(...C.look).applyMatrix4(carRoot.matrixWorld);
+  const k = camI === 0 && camInit ? 1 - Math.exp(-dt * 4) : 1;  // chase camera lags a little behind
+  camPos.lerp(p, k); camLook.lerp(l, k);
+  if (!camInit || camI !== 0) { camPos.copy(p); camLook.copy(l); camInit = true; }
+  camera.position.copy(camPos);
+  camera.lookAt(camLook);
+  $("cam").textContent = "Kamera: " + C.name;
+}
+
+// ------------------------------------------------------------------ keys
+const down = new Set();
+let wantReset = false, press = 0;
+addEventListener("keydown", (e) => {
+  const k = e.key === " " ? "_" : e.key.toUpperCase();
+  if ("WASD_".includes(k) && k.length === 1) { down.add(k); e.preventDefault(); }
+  if (!e.repeat && k === "W") press++;
+  if (!e.repeat && k === "S") press--;
+  if (k === "R" && !e.repeat) wantReset = true;
+  if (k === "V" && !e.repeat) { camI = (camI + 1) % CAMS.length; setCut(CAMS[camI].cut); }
+});
+addEventListener("keyup", (e) => down.delete(e.key === " " ? "_" : e.key.toUpperCase()));
+addEventListener("blur", () => down.clear());
+
+// ------------------------------------------------------------------ state from the server
+const NS = 24;
+let S = null, spinA = 0, lastT = performance.now(), inflight = false, fails = 0;
+async function poll() {
+  if (inflight) return;
+  inflight = true;
+  try {
+    const keys = [...down].join("");
+    const p = press;
+    press = 0;
+    const r = await fetch(`/api/state?keys=${keys}&press=${p}${wantReset ? "&reset=1" : ""}`);
+    wantReset = false;
+    const f = new Float32Array(await r.arrayBuffer());
+    if (f.length > NS) apply(f);
+    fails = 0;
+  } catch (e) { if (++fails > 5) msg("Keine Verbindung zum Server (hl_game.py läuft?)", "#e05252"); }
+  inflight = false;
+}
+function apply(f) {
+  const [t, X, Y, psi, v, vt, kt, rpm, gear, gt, shifting, stalled, running, steer, gas, brake, clutch, fore, side, hb, delta, wf, wr, rt] = f;
+  S = { prevT: S && S.t, t, X, Y, psi, v, vt, kt, rpm, gear, gt, shifting, stalled, running, steer, gas, brake, clutch, fore, side, hb, delta, wf, wr, rt };
+  carRoot.position.set(X, Y, 0);
+  carRoot.rotation.set(0, 0, psi);
+  for (let b = 0; b < bodies.length; b++) {
+    const o = NS + b * 7;
+    bodies[b].position.set(f[o], f[o + 1], f[o + 2]);
+    bodies[b].quaternion.set(f[o + 4], f[o + 5], f[o + 6], f[o + 3]);
+  }
+  if (S.prevT !== undefined && t < S.prevT) trail.pts = [];  // reset on the server
+  const last = trail.pts.at(-1);
+  if (!last || Math.hypot(last.x - X, last.y - Y) > 0.5) {
+    trail.pts.push(new THREE.Vector3(X, Y, 0));
+    if (trail.pts.length > 4000) trail.pts.shift();
+    trail.line.geometry.dispose();
+    trail.line.geometry = new THREE.BufferGeometry().setFromPoints(trail.pts);
+  }
+}
+function msg(text, col) { const m = $("msg"); m.style.display = text ? "block" : "none"; m.innerHTML = text; m.style.color = col || ""; }
+const bar = (v, col) => `<span class="bar"><span style="width:${Math.max(0, Math.min(1, v)) * 100}%;background:${col}"></span></span>`;
+function hud() {
+  if (!S) return;
+  const g = GEARS[S.gear] ?? "N", gt = GEARS[S.gt] ?? "N";
+  $("hud").innerHTML = `<span class="gear ${g !== gt ? "wrong" : ""}">${g}</span>
+    <div class="big">${(3.6 * S.v).toFixed(0)}<small> km/h &nbsp;Ziel ${(3.6 * S.vt).toFixed(0)}</small></div>
+    <div><span class="lbl">Drehzahl</span>${bar(S.rpm / 8400, S.rpm > 7600 ? "#e05252" : "#3987e5")} ${S.rpm.toFixed(0)}/min</div>
+    <div><span class="lbl">Gas</span>${bar(S.gas, "#2fa24f")}</div>
+    <div><span class="lbl">Bremse</span>${bar(S.brake, "#e05252")}</div>
+    <div><span class="lbl">Kupplung</span>${bar(S.clutch, "#d39a00")}</div>
+    <div><span class="lbl">Lenkrad</span>${(S.steer * 57.3).toFixed(0)}° &nbsp; Zielgang ${gt}</div>
+    <div>${S.shifting ? '<span class="tag" style="background:#2f7a45">Schalt-Teacher</span> ' : ""}<span style="color:#889">t ${S.t.toFixed(1)} s · Sim ${(100 * Math.min(S.rt, 1)).toFixed(0)} % Echtzeit</span></div>`;
+  msg(S.stalled ? "Motor abgewürgt – <b>R</b> startet neu" : "", "#ffb0a0");
+  // shift gate: lever side (x) / fore (y), gates of 1..6, R
+  const c = $("gatec").getContext("2d"), s = 120;
+  c.clearRect(0, 0, s, s);
+  const px = (sd) => s / 2 + sd * 22, py = (fr) => s / 2 - fr * 36;
+  c.strokeStyle = "#556"; c.lineWidth = 6; c.lineCap = "round";
+  c.beginPath(); c.moveTo(px(-2), py(0)); c.lineTo(px(1), py(0));
+  for (const sd of [-2, -1, 0, 1]) { c.moveTo(px(sd), py(sd === -2 ? 0 : -1)); c.lineTo(px(sd), py(1)); }
+  c.stroke();
+  c.fillStyle = "#aab"; c.font = "11px system-ui"; c.textAlign = "center";
+  [["1", -1, 1], ["2", -1, -1], ["3", 0, 1], ["4", 0, -1], ["5", 1, 1], ["6", 1, -1], ["R", -2, 1]].forEach(([n, sd, fr]) =>
+    c.fillText(n, px(sd), py(fr) + (fr > 0 ? -8 : 16)));
+  c.fillStyle = S.shifting ? "#4fd07a" : "#ffcc33";
+  c.beginPath(); c.arc(px(S.side), py(S.fore), 6, 0, 6.3); c.fill();
+}
+
+// ------------------------------------------------------------------ engine sound (Web Audio, synthesised from rpm + gas)
+// Not a tone but single combustion events: an AudioWorklet fires a short decaying pulse per ignition (V8 four-stroke:
+// rpm / 60 * 4 per second), each cylinder a bit different in strength and every pulse a bit off in timing and
+// amplitude. The pulses excite fixed exhaust / body resonances (parallel band-passes), which do NOT move with the
+// rpm - that is what makes it sound like an engine instead of a synth. Load opens the top end and adds intake roar.
+// Starts on the first key press (browsers block audio before a gesture).
+const ENGINE_WORKLET = `
+class Engine extends AudioWorkletProcessor {
+  static get parameterDescriptors() { return [{ name: "rpm", defaultValue: 0 }, { name: "load", defaultValue: 0 }, { name: "rough", defaultValue: 0 }]; }
+  constructor() {
+    super();
+    this.ph = 0; this.cyl = 0; this.env = 0; this.amp = 0; this.jit = 0; this.lo = 0; this.sh = 0;
+    this.w = [1.0, 0.78, 0.93, 0.7, 1.06, 0.83, 0.9, 0.74];  // per-cylinder strength: the V8 burble
+  }
+  process(_, outs, p) {
+    const o = outs[0][0], rpm = p.rpm[0], load = p.load[0], rough = p.rough[0];
+    if (rpm < 50) { o.fill(0); return true; }
+    const f = rpm / 60 * 4, dec = Math.exp(-1 / (sampleRate * (0.0012 + 0.0035 * (1 - Math.min(1, rpm / 9000)))));
+    for (let i = 0; i < o.length; i++) {
+      this.ph += f * (1 + this.jit) / sampleRate;
+      if (this.ph >= 1) {
+        this.ph -= 1; this.cyl = (this.cyl + 1) % 8;
+        this.amp = (0.3 + 0.7 * load) * this.w[this.cyl] * (1 + (0.35 + 0.9 * rough) * (Math.random() - 0.5));
+        if (Math.random() < 0.3 * rough) this.amp *= 0.1;  // misfire
+        this.jit = (0.06 * (1.2 - load) + 0.3 * rough) * (Math.random() - 0.5);  // uneven at idle / when bogging
+        this.env = 1;
+      }
+      const n = Math.random() * 2 - 1;
+      this.lo += 0.02 * (n - this.lo);  // low rumble noise
+      this.sh += 9 / sampleRate;  // ~9 Hz drivetrain shudder while rough
+      const shud = 1 - 0.5 * rough * (0.5 + 0.5 * Math.sin(2 * Math.PI * this.sh));
+      o[i] = (this.env * this.amp * (0.55 + 0.45 * n) + (0.015 + 0.05 * load) * n + (0.2 + 0.3 * rough) * this.lo) * shud;
+      this.env *= dec;
+    }
+    return true;
+  }
+}
+registerProcessor("engine", Engine);`;
+let snd = null, mute = false;
+async function startSound() {
+  if (snd) return;
+  const ac = new AudioContext();
+  snd = { ac };
+  await ac.audioWorklet.addModule(URL.createObjectURL(new Blob([ENGINE_WORKLET], { type: "text/javascript" })));
+  const eng = new AudioWorkletNode(ac, "engine");
+  const lp = ac.createBiquadFilter(); lp.type = "lowpass"; lp.Q.value = 0.5;
+  const sum = ac.createGain();
+  // exhaust / body resonances: [Hz, Q, gain]
+  for (const [hz, q, g] of [[45, 1.2, 1.8], [75, 1.4, 3.0], [160, 2.0, 1.8], [330, 2.5, 1.0], [720, 3.0, 0.55], [1500, 2.5, 0.3]]) {
+    const bp = ac.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.value = hz; bp.Q.value = q;
+    const gn = ac.createGain(); gn.gain.value = g; eng.connect(bp); bp.connect(gn); gn.connect(sum);
+  }
+  const dry = ac.createGain(); dry.gain.value = 0.25; eng.connect(dry); dry.connect(sum);
+  const shaper = ac.createWaveShaper(); const cv = new Float32Array(2048);
+  for (let i = 0; i < 2048; i++) { const x = i / 1023.5 - 1; cv[i] = Math.tanh(1.4 * x) / Math.tanh(1.4); } shaper.curve = cv;
+  const master = ac.createGain(); master.gain.value = 0;
+  const bass = ac.createBiquadFilter(); bass.type = "lowshelf"; bass.frequency.value = 140; bass.gain.value = 7;  // dB
+  sum.connect(shaper); shaper.connect(lp); lp.connect(bass); bass.connect(master); master.connect(ac.destination);
+  Object.assign(snd, { eng, lp, master, rpm: 0, rough: 0, rpm0: 0 });
+}
+function updateSound() {
+  if (!snd || !snd.eng || !S) return;
+  // rpm suddenly sagging (clutch let in at a higher gear, lugging): the combustion gets rough for a moment -
+  // misfires, uneven timing, shudder. Rough from the drop rate (rpm/s, sim time) and from lugging under load
+  const tS = S.t, dts = snd.tS !== undefined ? tS - snd.tS : 0;
+  if (dts > 0) {
+    const drop = (snd.rpm0 - S.rpm) / dts, lug = S.rpm < 1400 && S.gas > 0.3 ? (1400 - S.rpm) / 600 : 0;
+    snd.rough = Math.max(snd.rough * Math.exp(-dts / 0.35), Math.min(1, (drop - 1200) / 3500), Math.min(0.7, lug));
+  }
+  if (dts !== 0) { snd.tS = tS; snd.rpm0 = S.rpm; }
+  const { ac, eng, lp, master } = snd, T = ac.currentTime, tc = 0.03;
+  const on = S.running && !S.stalled && !mute;
+  snd.rpm = on ? S.rpm : 0.85 * snd.rpm;  // spin-down after a stall
+  const load = Math.max(0, Math.min(1, S.gas)), r = Math.min(1, snd.rpm / 8000);
+  eng.parameters.get("rpm").setTargetAtTime(snd.rpm < 150 ? 0 : snd.rpm, T, tc);
+  eng.parameters.get("load").setTargetAtTime(load, T, tc);
+  eng.parameters.get("rough").setTargetAtTime(snd.rough, T, 0.02);
+  lp.frequency.setTargetAtTime(900 + 2500 * load + 2500 * r, T, tc);
+  master.gain.setTargetAtTime(snd.rpm > 150 && !mute ? 0.35 + 0.2 * load + 0.15 * r : 0, T, 0.08);
+}
+addEventListener("keydown", (e) => {
+  startSound();
+  if (snd && snd.ac.state === "suspended") snd.ac.resume();
+  if (e.key.toUpperCase() === "M" && !e.repeat) mute = !mute;
+});
+addEventListener("pointerdown", startSound);
+
+// ------------------------------------------------------------------ main loop
+function frame(now) {
+  requestAnimationFrame(frame);
+  if (now - lastT < 1000 / 31) return;  // 30 fps: the sim shares the GPU
+  const dt = Math.min(0.1, (now - lastT) / 1000);
+  lastT = now;
+  poll();
+  if (S) {
+    spinA += (S.wr || S.wf) * dt;
+    for (const w of Object.values(carParts.wheels)) {
+      w.spin.rotation.y = spinA;
+      w.steer.rotation.z = w.front ? S.delta : 0;
+    }
+  }
+  carRoot.updateMatrixWorld(true);
+  updateCamera(dt);
+  sun.position.set(carRoot.position.x + 30, carRoot.position.y + 20, 50);
+  sun.target.position.copy(carRoot.position);
+  hud();
+  updateSound();
+  renderer.render(scene, camera);
+}
+(async () => {
+  await loadModel();
+  requestAnimationFrame(frame);
+  loadCar().catch((e) => msg("Auto: " + e.message, "#e05252"));
+})();
+</script>
+</body>
+</html>

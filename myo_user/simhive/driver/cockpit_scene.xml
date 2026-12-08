@@ -1,0 +1,11 @@
+<!-- The cockpit alone, car frame = world (studio rig frame: x forward, y left, z up, origin on the ground between the
+     axles). Attached to other driver models by fullbody_driver.py. -->
+<mujoco model="cockpit">
+    <compiler meshdir="../uitb_sim/" angle="radian"/>  <!-- cockpit eulers are radians (as in the MoBL driver) -->
+    <include file="../car/cockpit_assets.xml"/>
+    <worldbody>
+        <body name="car">
+            <include file="../car/cockpit_body.xml"/>
+        </body>
+    </worldbody>
+</mujoco>

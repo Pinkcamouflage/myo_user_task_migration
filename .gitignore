@@ -16,3 +16,10 @@ MUJOCO_LOG.TXT
 # Sketchfab download of the BMW M3 (E92), source of extract_cockpit.py (re-download, see car/CREDITS.txt)
 myo_user/simhive/car/2010-bmw-m3-e92_glb/
 myo_user/simhive/car/2010_bmw_m3_e92_gltf/
+
+# Supermimic package (dataset + reference code, 17 GB)
+supermimic_paket/
+supermimic_paket.zip
+
+# converted motion data
+data/
